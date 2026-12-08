@@ -1,52 +1,62 @@
+use std::sync::Arc;
+
 struct PySelectInner {
-    traverse: crate::iter::PyTraverse,
+    tree: Arc<parking_lot::Mutex<::treedom::IDTreeDOM>>,
+    root_id: ::treedom::NodeId,
+    /// Precomputed opaque id for the start element. The document node has no
+    /// scope, so `:scope` falls through to `:root`.
+    scope: Option<::matching::OpaqueElement>,
     expr: ::matching::ExpressionGroup,
-    /// Element `select` was called on. The document node has no scope, so
-    /// `:scope` falls through to `:root`.
-    scope_id: Option<::treedom::NodeId>,
-    /// Start element, yielded only when the selector matches it because it is
-    /// `:scope`. `div.select("div")` does not return that div.
-    start: Option<crate::nodes::NodeGuard>,
+    caches: ::matching::SelectorCaches,
+    /// True until the start element is checked for `:scope`-only matches.
+    /// `div.select("div")` does not return that div.
+    check_start: bool,
+    /// Yielded node (or `root_id` initially) whose children have not yet been entered.
+    pending_parent: Option<::treedom::NodeId>,
+    /// Remaining sibling subtrees in DFS order.
+    stack: Vec<::treedom::NodeId>,
 }
 
 impl PySelectInner {
     fn new(node: crate::nodes::NodeGuard, expr: String) -> pyo3::PyResult<Self> {
-        let scope_id =
-            matches!(node.type_, crate::nodes::NodeGuardType::Element).then_some(node.id);
-        let start = scope_id.map(|_| node.clone());
+        let is_element = matches!(node.type_, crate::nodes::NodeGuardType::Element);
+        let scope = is_element.then(|| ::matching::opaque_from_node_id(node.id));
+        let root_id = node.id;
 
-        let tree = node.tree.lock();
-        let expr = ::matching::ExpressionGroup::new(&expr, Some(tree.namespaces()))
-            .map_err(|e| pyo3::PyErr::new::<pyo3::exceptions::PyValueError, _>(e.to_string()))?;
-
-        std::mem::drop(tree);
+        let expr = {
+            let tree = node.tree.lock();
+            ::matching::ExpressionGroup::new(&expr, Some(tree.namespaces()))
+                .map_err(|e| pyo3::PyErr::new::<pyo3::exceptions::PyValueError, _>(e.to_string()))?
+        };
 
         Ok(Self {
-            traverse: crate::iter::PyTraverse::from_nodeguard(node),
+            tree: node.tree,
+            root_id,
+            scope,
             expr,
-            scope_id,
-            start,
+            caches: Default::default(),
+            check_start: is_element,
+            pending_parent: Some(root_id),
+            stack: Vec::new(),
         })
     }
 
-    /// True when `guard` matches this selector only because it is `:scope`.
-    fn matches_only_as_scope(&self, guard: &crate::nodes::NodeGuard) -> bool {
-        let Some(scope_id) = self.scope_id else {
+    /// True when `root` matches this selector only because it is `:scope`.
+    fn matches_only_as_scope(
+        &self,
+        root: ::treedom::NodeRef<'_>,
+        html_document: bool,
+        quirks: ::treedom::markup5ever::interface::QuirksMode,
+    ) -> bool {
+        if self.scope.is_none() {
             return false;
-        };
+        }
 
-        let tree = guard.tree.lock();
-        let html_document = tree.html_document();
-        let quirks = tree.quirks_mode();
-        let scope = ::matching::CssNodeRef::new(
-            tree.get(scope_id).expect("scope node is still in the tree"),
-            html_document,
-        )
-        .map(|node| node.opaque_id());
-
+        // Evaluate with a fresh cache so `RelativeSelectorCache` entries built
+        // under `self.scope` cannot alias the `foreign_scope()` check or later matches.
         let here = self.expr.matches(
-            ::matching::CssNodeRef::new_unchecked(tree.get(guard.id).unwrap(), html_document),
-            scope,
+            ::matching::CssNodeRef::new_unchecked(root, html_document),
+            self.scope,
             quirks,
             &mut Default::default(),
         );
@@ -55,24 +65,12 @@ impl PySelectInner {
         }
 
         let elsewhere = self.expr.matches(
-            ::matching::CssNodeRef::new_unchecked(tree.get(guard.id).unwrap(), html_document),
+            ::matching::CssNodeRef::new_unchecked(root, html_document),
             Some(::matching::foreign_scope()),
             quirks,
             &mut Default::default(),
         );
         !elsewhere
-    }
-
-    fn next_descendant(&mut self) -> Option<crate::nodes::NodeGuard> {
-        while let Some((node, is_close)) = self.traverse.next_edge() {
-            if is_close {
-                continue;
-            }
-
-            return Some(node);
-        }
-
-        None
     }
 }
 
@@ -80,44 +78,88 @@ impl Iterator for PySelectInner {
     type Item = crate::nodes::NodeGuard;
 
     fn next(&mut self) -> Option<Self::Item> {
-        if let Some(guard) = self.start.take()
-            && self.matches_only_as_scope(&guard)
-        {
-            return Some(guard);
+        if self.pending_parent.is_none() && self.stack.is_empty() {
+            return None;
         }
 
-        while let Some(guard) = self.next_descendant() {
-            if self.scope_id == Some(guard.id)
-                || !matches!(guard.type_, crate::nodes::NodeGuardType::Element)
-            {
-                continue;
-            }
+        let tree = self.tree.lock();
+        let html_document = tree.html_document();
+        let quirks = tree.quirks_mode();
 
-            let tree = guard.tree.lock();
-            let html_document = tree.html_document();
-            let quirks = tree.quirks_mode();
-            let node = tree.get(guard.id).unwrap();
-            let scope = self.scope_id.and_then(|id| {
-                ::matching::CssNodeRef::new(
-                    tree.get(id).expect("scope node is still in the tree"),
-                    html_document,
+        if self.check_start {
+            self.check_start = false;
+            let root = tree.get(self.root_id).unwrap();
+            if !root.has_children() {
+                self.pending_parent = None;
+            }
+            if self.matches_only_as_scope(root, html_document, quirks) {
+                return Some(crate::nodes::NodeGuard::new(
+                    self.tree.clone(),
+                    self.root_id,
+                    crate::nodes::NodeGuardType::Element,
+                ));
+            }
+        }
+
+        let mut current = self
+            .pending_parent
+            .take()
+            .and_then(|parent_id| tree.get(parent_id))
+            .filter(|parent| parent.id() == self.root_id || parent.parent().is_some())
+            .and_then(|parent| parent.first_child())
+            .or_else(|| pop_attached(&mut self.stack, &tree));
+
+        while let Some(node) = current {
+            if node.value().is_element()
+                && self.expr.matches(
+                    ::matching::CssNodeRef::new_unchecked(node, html_document),
+                    self.scope,
+                    quirks,
+                    &mut self.caches,
                 )
-                .map(|scope| scope.opaque_id())
-            });
-
-            if self.expr.matches(
-                ::matching::CssNodeRef::new_unchecked(node, html_document),
-                scope,
-                quirks,
-                &mut Default::default(),
-            ) {
-                std::mem::drop(tree);
-                return Some(guard);
+            {
+                if let Some(sibling) = node.next_sibling() {
+                    self.stack.push(sibling.id());
+                }
+                if node.has_children() {
+                    self.pending_parent = Some(node.id());
+                }
+                return Some(crate::nodes::NodeGuard::new(
+                    self.tree.clone(),
+                    node.id(),
+                    crate::nodes::NodeGuardType::Element,
+                ));
             }
+
+            current = if let Some(child) = node.first_child() {
+                if let Some(sibling) = node.next_sibling() {
+                    self.stack.push(sibling.id());
+                }
+                Some(child)
+            } else if let Some(sibling) = node.next_sibling() {
+                Some(sibling)
+            } else {
+                pop_attached(&mut self.stack, &tree)
+            };
         }
 
         None
     }
+}
+
+#[inline(always)]
+fn pop_attached<'a>(
+    stack: &mut Vec<::treedom::NodeId>,
+    tree: &'a ::treedom::IDTreeDOM,
+) -> Option<::treedom::NodeRef<'a>> {
+    while let Some(id) = stack.pop() {
+        if let Some(node) = tree.get(id)
+            && node.parent().is_some()
+        {
+            return Some(node);
+        }
+    }
+    None
 }
 
 #[pyo3::pyclass(name = "Select", module = "markupever._rustlib", unsendable)]

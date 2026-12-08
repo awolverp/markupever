@@ -151,6 +151,33 @@ impl IDTreeDOM {
     pub fn set_html_document(&mut self, html_document: bool) {
         self.html_document = html_document;
     }
+
+    /// Returns the node at arena insert-order `index` in O(1) time.
+    pub fn get_by_index(
+        &self,
+        index: usize,
+    ) -> Option<ego_tree::NodeRef<'_, interface::Interface>> {
+        if index >= self.tree.values().len() {
+            return None;
+        }
+
+        const _: () = assert!(
+            std::mem::size_of::<ego_tree::NodeId>()
+                == std::mem::size_of::<std::num::NonZeroUsize>()
+        );
+        const _: () = assert!(
+            std::mem::align_of::<ego_tree::NodeId>()
+                == std::mem::align_of::<std::num::NonZeroUsize>()
+        );
+
+        // `ego_tree::NodeId` is a single-field newtype over `NonZeroUsize(index + 1)`.
+        let raw = std::num::NonZeroUsize::new(index.checked_add(1)?)?;
+        // SAFETY: Checked `index < len`, and `NodeId` layout matches `NonZeroUsize`.
+        let id: ego_tree::NodeId = unsafe { std::mem::transmute(raw) };
+        let node = self.tree.get(id)?;
+        debug_assert_eq!(node.id(), id);
+        Some(node)
+    }
 }
 
 impl std::ops::Deref for IDTreeDOM {
@@ -412,5 +439,30 @@ impl markup5ever::serialize::Serialize for Serializer<'_> {
         } else {
             self.serialize_iter(traverse, serializer)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn get_by_index_matches_insert_order_nodes() {
+        let mut dom = IDTreeDOM::default();
+        let root_id = dom.root().id();
+        let a = dom
+            .orphan(interface::TextInterface::new("a".into()).into())
+            .id();
+        let _orphan = dom
+            .orphan(interface::CommentInterface::new("b".into()).into())
+            .id();
+        dom.get_mut(root_id).unwrap().append_id(a);
+
+        let expected: Vec<_> = dom.nodes().map(|n| n.id()).collect();
+        for (idx, expected_id) in expected.iter().enumerate() {
+            assert_eq!(dom.get_by_index(idx).unwrap().id(), *expected_id);
+        }
+        assert!(dom.get_by_index(expected.len()).is_none());
+        assert!(dom.get_by_index(usize::MAX).is_none());
     }
 }

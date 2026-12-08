@@ -647,3 +647,39 @@ def test_serializer_children_raw_text():
     assert script.serialize(indent=0, include_self=False) == "if (a < b && c) {}"
     assert style.serialize(indent=0, include_self=False) == "a > b { }"
     assert p.serialize(indent=0, include_self=False) == "a &lt; b"
+
+
+def test_node_text_matches_strings_join():
+    doc = markupever.dom.TreeDom()
+    div = doc.root().create_element("div")
+    empty = div.create_text("")
+    t1 = div.create_text("  \x1c\x1d\x1e\x1f  ")
+    p = div.create_element("p")
+    p.create_text("\xa0hello\u3000")
+    div.create_text(" world ")
+
+    for node in (doc.root(), div, p, empty, t1):
+        for sep in ("", "|"):
+            for strip in (False, True):
+                assert node.text(separator=sep, strip=strip) == sep.join(node.strings(strip=strip))
+
+
+def test_treedom_equality_from_threads():
+    from concurrent.futures import ThreadPoolExecutor
+
+    d1 = markupever.parse("<div><p>same</p></div>")
+    d2 = markupever.parse("<div><p>same</p></div>")
+    d3 = markupever.parse("<div><p>other</p></div>")
+
+    def worker(i: int) -> bool:
+        for _ in range(50):
+            if i % 2 == 0:
+                assert d1 == d2
+                assert d1 != d3
+            else:
+                assert d2 == d1
+                assert d3 != d1
+        return True
+
+    with ThreadPoolExecutor(4) as pool:
+        assert all(pool.map(worker, range(8)))

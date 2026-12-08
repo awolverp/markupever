@@ -677,15 +677,50 @@ impl PyText {
     }
 }
 
-#[pyo3::pyclass(
-    name = "AttrsListItems",
-    module = "markupever._rustlib",
-    mapping,
-    frozen
-)]
+#[inline]
+fn is_py_whitespace(c: char) -> bool {
+    c.is_whitespace() || matches!(c, '\x1c' | '\x1d' | '\x1e' | '\x1f')
+}
+
+#[pyo3::pyfunction]
+#[pyo3(signature=(node, separator="", strip=false))]
+pub fn _node_text(node: PyNodeRef<'_>, separator: &str, strip: bool) -> String {
+    let node = node.as_node_guard();
+    let tree = node.tree.lock();
+    let root = tree.get(node.id).unwrap();
+
+    let mut out = String::new();
+    let mut first = true;
+
+    for descendant in root.descendants() {
+        let Some(text) = descendant.value().text() else {
+            continue;
+        };
+
+        let slice = if strip {
+            let trimmed = text.contents.trim_matches(is_py_whitespace);
+            if trimmed.is_empty() {
+                continue;
+            }
+            trimmed
+        } else {
+            &text.contents
+        };
+
+        if !first && !separator.is_empty() {
+            out.push_str(separator);
+        }
+        first = false;
+        out.push_str(slice);
+    }
+
+    out
+}
+
+#[pyo3::pyclass(name = "AttrsListItems", module = "markupever._rustlib", mapping)]
 pub struct PyAttrsListItems {
     guard: NodeGuard,
-    index: std::sync::atomic::AtomicUsize,
+    index: usize,
 }
 
 #[pyo3::pymethods]
@@ -706,27 +741,24 @@ impl PyAttrsListItems {
         self_
     }
 
-    fn __next__<'py>(
-        self_: pyo3::PyRef<'py, Self>,
-        py: pyo3::Python<'py>,
+    fn __next__(
+        &mut self,
+        py: pyo3::Python<'_>,
     ) -> pyo3::PyResult<(super::qualname::PyQualName, pyo3::Py<pyo3::types::PyString>)> {
-        let tree = self_.guard.tree.lock();
-        let node = tree.get(self_.guard.id).unwrap().value().element().unwrap();
+        let (attrkey, t_value) = {
+            let tree = self.guard.tree.lock();
+            let node = tree.get(self.guard.id).unwrap().value().element().unwrap();
 
-        let index = self_.index.load(std::sync::atomic::Ordering::Relaxed);
-        let (attrkey, t_value) = match node.attrs.get(index) {
-            Some(x) => x.clone(),
-            None => return Err(pyo3::PyErr::new::<pyo3::exceptions::PyStopIteration, _>(())),
+            match node.attrs.get(self.index) {
+                Some(x) => x.clone(),
+                None => return Err(pyo3::PyErr::new::<pyo3::exceptions::PyStopIteration, _>(())),
+            }
         };
 
-        self_
-            .index
-            .store(index + 1, std::sync::atomic::Ordering::Relaxed);
-
-        std::mem::drop(tree);
+        self.index += 1;
 
         let key = super::qualname::PyQualName {
-            name: (*attrkey).clone(),
+            name: attrkey.into_qualname(),
         };
         let val = pyo3::types::PyString::new(py, &t_value);
         Ok((key, val.unbind()))
@@ -826,7 +858,7 @@ impl PyAttrsList {
     fn items(self_: pyo3::PyRef<'_, Self>) -> PyAttrsListItems {
         PyAttrsListItems {
             guard: self_.0.clone(),
-            index: std::sync::atomic::AtomicUsize::new(0),
+            index: 0,
         }
     }
 
@@ -874,23 +906,25 @@ impl PyAttrsList {
         self_: pyo3::PyRef<'_, Self>,
         index: usize,
     ) -> pyo3::PyResult<(super::qualname::PyQualName, pyo3::Py<pyo3::types::PyString>)> {
-        let mut tree = self_.0.tree.lock();
-        let mut node = tree.get_mut(self_.0.id).unwrap();
-        let elem = node.value().element_mut().unwrap();
+        let (attrkey, value) = {
+            let tree = self_.0.tree.lock();
+            let node = tree.get(self_.0.id).unwrap();
+            let elem = node.value().element().unwrap();
 
-        if index >= elem.attrs.len() {
-            return Err(pyo3::PyErr::new::<pyo3::exceptions::PyIndexError, _>(
-                "range out of bound",
-            ));
-        }
-
-        let (attrkey, value) = elem.attrs.get(index).unwrap();
+            match elem.attrs.get(index) {
+                Some((attrkey, value)) => (attrkey.clone(), value.clone()),
+                None => {
+                    return Err(pyo3::PyErr::new::<pyo3::exceptions::PyIndexError, _>(
+                        "range out of bound",
+                    ));
+                }
+            }
+        };
 
         let key = super::qualname::PyQualName {
-            name: attrkey.clone().into_qualname(),
+            name: attrkey.into_qualname(),
         };
-        let val = pyo3::types::PyString::new(self_.py(), value);
-        std::mem::drop(tree);
+        let val = pyo3::types::PyString::new(self_.py(), &value);
         Ok((key, val.unbind()))
     }
 
@@ -953,9 +987,9 @@ impl PyAttrsList {
     }
 
     fn __len__(&self) -> usize {
-        let mut tree = self.0.tree.lock();
-        let mut node = tree.get_mut(self.0.id).unwrap();
-        let elem = node.value().element_mut().unwrap();
+        let tree = self.0.tree.lock();
+        let node = tree.get(self.0.id).unwrap();
+        let elem = node.value().element().unwrap();
         elem.attrs.len()
     }
 

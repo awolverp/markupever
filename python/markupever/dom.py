@@ -364,7 +364,7 @@ class BaseNode(typing.Generic[_R_co]):
         - separator (str, optional): String used to join text nodes. Defaults to an empty string.
         - strip (bool, optional): Whether to strip whitespace from text nodes. Defaults to False.
         """
-        return separator.join(self.strings(strip=strip))
+        return _rustlib._node_text(self._raw, separator, strip)
 
     def serialize_bytes(
         self,

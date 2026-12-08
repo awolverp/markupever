@@ -55,6 +55,9 @@ mod _rustlib {
     use crate::_is_node_impl;
 
     #[pymodule_export]
+    use crate::nodes::_node_text;
+
+    #[pymodule_export]
     const QUIRKS_MODE_FULL: u8 = crate::tools::QUIRKS_MODE_FULL;
 
     #[pymodule_export]

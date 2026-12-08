@@ -95,6 +95,23 @@ fn ensure_can_move(tree: &::treedom::IDTreeDOM, id: ::treedom::NodeId) -> pyo3::
     Ok(())
 }
 
+/// Locks two tree mutexes in pointer-address order to avoid AB/BA deadlocks.
+fn lock_ordered<'a>(
+    a: &'a parking_lot::Mutex<::treedom::IDTreeDOM>,
+    b: &'a parking_lot::Mutex<::treedom::IDTreeDOM>,
+) -> (
+    parking_lot::MutexGuard<'a, ::treedom::IDTreeDOM>,
+    parking_lot::MutexGuard<'a, ::treedom::IDTreeDOM>,
+) {
+    if std::ptr::from_ref(a) < std::ptr::from_ref(b) {
+        (a.lock(), b.lock())
+    } else {
+        let right = b.lock();
+        let left = a.lock();
+        (left, right)
+    }
+}
+
 /// Checks that `new_sibling` can be inserted as a sibling of `sibling`.
 fn check_insert_beside(
     tree: &::treedom::IDTreeDOM,
@@ -441,8 +458,7 @@ impl PyTreeDom {
                 if Arc::ptr_eq(&self_.get().dom, &other.dom) {
                     Ok(true)
                 } else {
-                    let t1 = self_.get().dom.lock();
-                    let t2 = other.dom.lock();
+                    let (t1, t2) = lock_ordered(&self_.get().dom, &other.dom);
 
                     Ok(*t1 == *t2)
                 }
@@ -456,8 +472,7 @@ impl PyTreeDom {
                 if Arc::ptr_eq(&self_.get().dom, &other.dom) {
                     Ok(false)
                 } else {
-                    let t1 = self_.get().dom.lock();
-                    let t2 = other.dom.lock();
+                    let (t1, t2) = lock_ordered(&self_.get().dom, &other.dom);
 
                     Ok(*t1 != *t2)
                 }
