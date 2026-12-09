@@ -1,6 +1,6 @@
 name: deploy docs
 
-on: 
+on:
   workflow_dispatch:
 
 permissions:
@@ -11,7 +11,7 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
-  
+
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -19,9 +19,9 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-python@v5
         with:
-          python-version: 3.9
+          python-version: 3.14
       - run: pip install \
-            mkdocs-material
+          mkdocs-material
       - run: mkdocs gh-deploy --config-file docs/mkdocs.yml  --force
 
   deploy_mkdocs:
@@ -40,8 +40,7 @@ jobs:
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
         with:
-          path: '.'
+          path: "."
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
-    
