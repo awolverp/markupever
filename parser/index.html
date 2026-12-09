@@ -23,7 +23,7 @@
       
       
       <link rel="icon" href="../favicon.png">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.7.7">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
     
     
       
@@ -31,10 +31,10 @@
       
     
     
-      <link rel="stylesheet" href="../assets/stylesheets/main.ec1eaa64.min.css">
+      <link rel="stylesheet" href="../assets/stylesheets/main.57a0d79d.min.css">
       
         
-        <link rel="stylesheet" href="../assets/stylesheets/palette.ab4e12ef.min.css">
+        <link rel="stylesheet" href="../assets/stylesheets/palette.fb2fffe2.min.css">
       
       
 
@@ -675,6 +675,10 @@
 <p class="admonition-title">The Difference</p>
 <p>the <code>.parse_file()</code> function gets a <code>BinaryIO</code>, a <code>TextIO</code> or a file path and parses it chunk by chunk; but <code>.parse()</code> function gets all document content at once. By this way, using <code>.parse_file()</code> is very better than <code>.parse()</code>.</p>
 </div>
+<div class="admonition info">
+<p class="admonition-title">Threads</p>
+<p><code>.parse()</code>, <code>.parse_file()</code>, and <code>Parser</code> (<code>process</code> and <code>finish</code>) release the GIL while parsing.</p>
+</div>
 <p>Let's use them:</p>
 <div class="tabbed-set tabbed-alternate" data-tabs="1:2"><input checked="checked" id="__tabbed_1_1" name="__tabbed_1" type="radio" /><input id="__tabbed_1_2" name="__tabbed_1" type="radio" /><div class="tabbed-labels"><label for="__tabbed_1_1">.parse() function</label><label for="__tabbed_1_2">.parse_file() function</label></div>
 <div class="tabbed-content">
@@ -826,6 +830,7 @@ changes the rendering of whitespace between inline elements, and the contents of
 <p>The functions <code>.parse()</code> and <code>.parse_file()</code>, which you became familiar with earlier, internally use <code>Parser</code> class
 which actually does the parsing. In this part we want to learn the <code>Parser</code> class.</p>
 <p>The <code>Parser</code> class is an HTML/XML parser, ready to receive Unicode input. It is very easy to use and allows you to stream input using the <code>.process()</code> method. This way, you don't have to worry about the memory usage of large inputs.</p>
+<p><code>str</code> is already Unicode. <code>bytes</code> are decoded as UTF-8. A <code>&lt;meta charset&gt;</code> or an XML encoding declaration does not switch the decoder. Invalid bytes become U+FFFD, and <code>Parser.errors()</code> records <code>"invalid byte sequence"</code>. <code>parse()</code> still returns the tree.</p>
 <p>As we said about <em>options</em> parameter in <code>.parse()</code> and <code>.parse_file()</code>,
 if your input is an HTML document, pass a <code>HtmlOptions()</code>; if your input is an XML document, pass <code>XmlOptions()</code></p>
 <p>To start, create an instance of the <code>Parser</code> class. Then, use the <code>Parser.process()</code> method to send content for parsing. You can call this method as many times as you want (it's thread-safe). When your inputs are finished, call the <code>Parser.finish()</code> method to mark the parser as finished.</p>
@@ -959,7 +964,7 @@ if your input is an HTML document, pass a <code>HtmlOptions()</code>; if your in
 </div>
 <ul>
 <li>
-<p><strong><code>discard_bom</code></strong> - Discard a <code>U+FEFF BYTE ORDER MARK</code> if we see one at the beginning of the stream? default: False.</p>
+<p><strong><code>discard_bom</code></strong> - Discard a <code>U+FEFF BYTE ORDER MARK</code> if we see one at the beginning of the stream? default: True.</p>
 </li>
 <li>
 <p><strong><code>profile</code></strong> - Keep a record of how long we spent in each state? Printed when <code>finish()</code> is called. default: False.</p>
@@ -994,6 +999,9 @@ if your input is an HTML document, pass a <code>HtmlOptions()</code>; if your in
 <ul>
 <li>
 <p><strong><code>iframe_srcdoc</code></strong> - Is this an <code>iframe srcdoc</code> document? default: False.</p>
+</li>
+<li>
+<p><strong><code>scripting_enabled</code></strong> - Parse <code>&lt;noscript&gt;</code> as HTML when False. default: True.</p>
 </li>
 <li>
 <p><strong><code>drop_doctype</code></strong> - Should we drop the DOCTYPE (if any) from the tree? default: False.</p>
@@ -1053,7 +1061,7 @@ if your input is an HTML document, pass a <code>HtmlOptions()</code>; if your in
 </div>
 <ul>
 <li>
-<p><strong><code>discard_bom</code></strong> - Discard a <code>U+FEFF BYTE ORDER MARK</code> if we see one at the beginning of the stream? default: False.</p>
+<p><strong><code>discard_bom</code></strong> - Discard a <code>U+FEFF BYTE ORDER MARK</code> if we see one at the beginning of the stream? default: True.</p>
 </li>
 <li>
 <p><strong><code>profile</code></strong> - Keep a record of how long we spent in each state? Printed when <code>finish()</code> is called. default: False.</p>
@@ -1179,10 +1187,10 @@ if your input is an HTML document, pass a <code>HtmlOptions()</code>; if your in
     
       
       
-      <script id="__config" type="application/json">{"annotate": null, "base": "..", "features": ["table", "navigation.instant", "navigation.instant.progress", "navigation.tabs", "navigation.prune", "toc.integrate", "search", "search.suggest", "search.share", "projects", "optimize", "content.code.copy", "content.code.select", "content.code.annotate", "navigation.footer"], "search": "../assets/javascripts/workers/search.2c215733.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
+      <script id="__config" type="application/json">{"annotate": null, "base": "..", "features": ["table", "navigation.instant", "navigation.instant.progress", "navigation.tabs", "navigation.prune", "toc.integrate", "search", "search.suggest", "search.share", "projects", "optimize", "content.code.copy", "content.code.select", "content.code.annotate", "navigation.footer"], "search": "../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
     
     
-      <script src="../assets/javascripts/bundle.d7400e89.min.js"></script>
+      <script src="../assets/javascripts/bundle.a5f9d56c.min.js"></script>
       
     
   </body>
