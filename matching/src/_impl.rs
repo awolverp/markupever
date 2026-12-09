@@ -24,19 +24,23 @@ impl PrecomputedHash for CssTendril {
     }
 }
 
+pub(crate) fn hash_str(value: &str) -> u32 {
+    use std::hash::Hash;
+
+    let mut state = std::hash::DefaultHasher::new();
+    // Match `Tendril::hash`, which hashes `as_byte_slice()`.
+    value.as_bytes().hash(&mut state);
+    let state = state.finish();
+    ((state >> 32) ^ state) as u32
+}
+
 impl<'a> From<&'a str> for CssTendril {
     fn from(value: &'a str) -> Self {
-        use std::hash::Hash;
-
         let c = treedom::atomic::AtomicTendril::from(value);
-
-        let mut state = std::hash::DefaultHasher::new();
-        c.hash(&mut state);
-        let state = state.finish();
 
         Self {
             content: c,
-            hash: ((state >> 32) ^ state) as u32,
+            hash: hash_str(value),
         }
     }
 }
@@ -154,4 +158,19 @@ impl selectors::parser::SelectorImpl for ParserImplementation {
     type NamespaceUrl = treedom::markup5ever::Namespace;
     type NonTSPseudoClass = NonTSPseudoClass;
     type PseudoElement = PseudoElement;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hash_str_matches_css_tendril() {
+        for sample in ["", "id", "my-class", "café"] {
+            assert_eq!(
+                hash_str(sample),
+                CssTendril::from(sample).precomputed_hash()
+            );
+        }
+    }
 }

@@ -47,7 +47,7 @@ We can use `.parse()` and `.parse_file()` functions to parse documents.
 
 !!! info "Threads"
 
-    `.parse()` releases the GIL while parsing; `.parse_file()` and `Parser` do not.
+    `.parse()`, `.parse_file()`, and `Parser` (`process` and `finish`) release the GIL while parsing.
 
 Let's use them:
 

@@ -1,7 +1,7 @@
 use precomputed_hash::PrecomputedHash;
 use treedom::markup5ever::ns;
 
-use crate::_impl::CssTendril;
+use crate::_impl::hash_str;
 
 /// A selectable [`treedom::ego_tree::NodeRef`]
 #[derive(Debug, Clone)]
@@ -12,14 +12,7 @@ pub struct CssNodeRef<'a>(treedom::NodeRef<'a>, bool);
 /// `ego_tree::NodeId` is a newtype over `NonZeroUsize` (the arena index plus
 /// one). That bit pattern stays valid when the arena reallocates. The address
 /// of a `CssNodeRef` does not: `parent_element` builds a new wrapper.
-fn opaque_from_node_id(id: treedom::NodeId) -> selectors::OpaqueElement {
-    const _: () = assert!(
-        std::mem::size_of::<treedom::NodeId>() == std::mem::size_of::<std::num::NonZeroUsize>()
-    );
-    const _: () = assert!(
-        std::mem::align_of::<treedom::NodeId>() == std::mem::align_of::<std::num::NonZeroUsize>()
-    );
-
+pub fn opaque_from_node_id(id: treedom::NodeId) -> selectors::OpaqueElement {
     let nz: std::num::NonZeroUsize = unsafe { std::mem::transmute(id) };
     selectors::OpaqueElement::from_non_null_ptr(
         std::ptr::NonNull::new(nz.get() as *mut ()).unwrap(),
@@ -262,11 +255,11 @@ impl selectors::Element for CssNodeRef<'_> {
         filter.insert_hash(elem.name.local.precomputed_hash());
 
         if let Some(id) = elem.attrs.id() {
-            filter.insert_hash(CssTendril::from(id).precomputed_hash());
+            filter.insert_hash(hash_str(id));
         }
 
         for class in elem.attrs.class().iter() {
-            filter.insert_hash(CssTendril::from(class.as_ref()).precomputed_hash());
+            filter.insert_hash(hash_str(class.as_ref()));
         }
 
         true

@@ -208,12 +208,127 @@ impl PyXmlOptions {
     }
 }
 
+struct LossyUtf8Decoder<S> {
+    inner: S,
+    pending: [u8; 4],
+    pending_len: u8,
+}
+
+impl<S> LossyUtf8Decoder<S>
+where
+    S: treedom::tendril::TendrilSink<treedom::tendril::fmt::UTF8>,
+{
+    fn new(inner: S) -> Self {
+        Self {
+            inner,
+            pending: [0; 4],
+            pending_len: 0,
+        }
+    }
+
+    fn process_str(&mut self, s: &str) {
+        if self.pending_len > 0 {
+            self.pending_len = 0;
+            self.inner.error("invalid byte sequence".into());
+            self.inner
+                .process(treedom::tendril::StrTendril::from_slice("\u{FFFD}"));
+        }
+        if !s.is_empty() {
+            self.inner
+                .process(treedom::tendril::StrTendril::from_slice(s));
+        }
+    }
+
+    fn process_bytes(&mut self, mut bytes: &[u8]) {
+        if self.pending_len > 0 && !bytes.is_empty() {
+            let old_len = self.pending_len as usize;
+            let take = (4 - old_len).min(bytes.len());
+            self.pending[old_len..old_len + take].copy_from_slice(&bytes[..take]);
+            let combined_len = old_len + take;
+
+            match std::str::from_utf8(&self.pending[..combined_len]) {
+                Ok(s) => {
+                    self.inner
+                        .process(treedom::tendril::StrTendril::from_slice(s));
+                    self.pending_len = 0;
+                    bytes = &bytes[take..];
+                }
+                Err(err) => {
+                    let valid_up_to = err.valid_up_to();
+                    if valid_up_to > 0 {
+                        let valid = std::str::from_utf8(&self.pending[..valid_up_to]).unwrap();
+                        self.inner
+                            .process(treedom::tendril::StrTendril::from_slice(valid));
+                        let consumed = valid_up_to - old_len;
+                        self.pending_len = 0;
+                        bytes = &bytes[consumed..];
+                    } else if let Some(err_len) = err.error_len() {
+                        self.inner.error("invalid byte sequence".into());
+                        self.inner
+                            .process(treedom::tendril::StrTendril::from_slice("\u{FFFD}"));
+                        // `pending[..old_len]` was a valid incomplete prefix, so `err_len >= old_len`.
+                        let consumed = err_len - old_len;
+                        self.pending_len = 0;
+                        bytes = &bytes[consumed..];
+                    } else {
+                        self.pending_len = combined_len as u8;
+                        return;
+                    }
+                }
+            }
+        }
+
+        while !bytes.is_empty() {
+            match std::str::from_utf8(bytes) {
+                Ok(s) => {
+                    self.inner
+                        .process(treedom::tendril::StrTendril::from_slice(s));
+                    return;
+                }
+                Err(err) => {
+                    let valid_up_to = err.valid_up_to();
+                    if valid_up_to > 0 {
+                        let valid = std::str::from_utf8(&bytes[..valid_up_to]).unwrap();
+                        self.inner
+                            .process(treedom::tendril::StrTendril::from_slice(valid));
+                    }
+                    match err.error_len() {
+                        Some(err_len) => {
+                            self.inner.error("invalid byte sequence".into());
+                            self.inner
+                                .process(treedom::tendril::StrTendril::from_slice("\u{FFFD}"));
+                            bytes = &bytes[valid_up_to + err_len..];
+                        }
+                        None => {
+                            let rem = &bytes[valid_up_to..];
+                            self.pending[..rem.len()].copy_from_slice(rem);
+                            self.pending_len = rem.len() as u8;
+                            return;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fn finish(mut self) -> S::Output {
+        if self.pending_len > 0 {
+            self.pending_len = 0;
+            self.inner
+                .error("incomplete byte sequence at end of stream".into());
+            self.inner
+                .process(treedom::tendril::StrTendril::from_slice("\u{FFFD}"));
+        }
+        self.inner.finish()
+    }
+}
+
 enum ParserState {
     /// Means [`PyParser`] is parsing HTML
     OnHtml(
         Box<
-            treedom::tendril::stream::Utf8LossyDecoder<
-                treedom::html5ever::driver::Parser<treedom::ParserSink>,
+            treedom::ThreadBound<
+                LossyUtf8Decoder<treedom::html5ever::driver::Parser<treedom::ParserSink>>,
             >,
         >,
     ),
@@ -221,8 +336,8 @@ enum ParserState {
     /// Means [`PyParser`] is parsing XML
     OnXml(
         Box<
-            treedom::tendril::stream::Utf8LossyDecoder<
-                treedom::xml5ever::driver::XmlParser<treedom::ParserSink>,
+            treedom::ThreadBound<
+                LossyUtf8Decoder<treedom::xml5ever::driver::XmlParser<treedom::ParserSink>>,
             >,
         >,
     ),
@@ -276,23 +391,27 @@ impl ParserState {
     }
 
     fn as_html(val: treedom::html5ever::driver::Parser<treedom::ParserSink>) -> Self {
-        Self::OnHtml(Box::new(treedom::tendril::stream::Utf8LossyDecoder::new(
+        Self::OnHtml(Box::new(treedom::ThreadBound::new(LossyUtf8Decoder::new(
             val,
-        )))
+        ))))
     }
 
     fn as_xml(val: treedom::xml5ever::driver::XmlParser<treedom::ParserSink>) -> Self {
-        Self::OnXml(Box::new(treedom::tendril::stream::Utf8LossyDecoder::new(
+        Self::OnXml(Box::new(treedom::ThreadBound::new(LossyUtf8Decoder::new(
             val,
-        )))
+        ))))
     }
 
-    fn process(&mut self, content: &[u8]) -> pyo3::PyResult<()> {
-        use treedom::tendril::TendrilSink;
-
+    fn process(&mut self, content: InputSlice<'_>) -> pyo3::PyResult<()> {
         match self {
-            Self::OnHtml(x) => x.process(treedom::tendril::ByteTendril::from_slice(content)),
-            Self::OnXml(x) => x.process(treedom::tendril::ByteTendril::from_slice(content)),
+            Self::OnHtml(x) => match content {
+                InputSlice::Bytes(b) => x.get_mut().process_bytes(b),
+                InputSlice::Str(s) => x.get_mut().process_str(s),
+            },
+            Self::OnXml(x) => match content {
+                InputSlice::Bytes(b) => x.get_mut().process_bytes(b),
+                InputSlice::Str(s) => x.get_mut().process_str(s),
+            },
             _ => {
                 return Err(pyo3::PyErr::new::<pyo3::exceptions::PyRuntimeError, _>(
                     "The parser is completed parsing",
@@ -304,11 +423,9 @@ impl ParserState {
     }
 
     fn finish(self) -> treedom::ParserSink {
-        use treedom::tendril::TendrilSink;
-
         match self {
-            Self::OnHtml(x) => x.finish(),
-            Self::OnXml(x) => x.finish(),
+            Self::OnHtml(x) => x.into_inner().finish(),
+            Self::OnXml(x) => x.into_inner().finish(),
             _ => panic!("The parser is completed parsing"),
         }
     }
@@ -325,10 +442,25 @@ impl std::fmt::Debug for ParserState {
     }
 }
 
+#[derive(Clone, Copy)]
+enum InputSlice<'a> {
+    Bytes(&'a [u8]),
+    Str(&'a str),
+}
+
 #[derive(pyo3::FromPyObject)]
 pub(crate) enum Input {
     Bytes(pyo3::pybacked::PyBackedBytes),
     Str(pyo3::pybacked::PyBackedStr),
+}
+
+impl Input {
+    fn as_slice(&self) -> InputSlice<'_> {
+        match self {
+            Self::Bytes(b) => InputSlice::Bytes(b),
+            Self::Str(s) => InputSlice::Str(s),
+        }
+    }
 }
 
 /// An HTML/XML parser, ready to receive unicode input.
@@ -359,35 +491,36 @@ impl PyParser {
         })
     }
 
-    /// Processes an input.
+    /// Processes an input without holding the GIL.
     ///
     /// `content` must be `str` or `bytes`.
     ///
     /// Raises `RuntimeError` if `.finish()` method is called.
-    fn process(&self, content: Input) -> pyo3::PyResult<()> {
-        let content = match &content {
-            Input::Bytes(b) => b,
-            Input::Str(s) => s.as_bytes(),
-        };
+    fn process(&self, py: pyo3::Python<'_>, content: Input) -> pyo3::PyResult<()> {
+        let content = content.as_slice();
 
-        let mut state = self.state.lock();
-        state.process(content)
+        py.detach(|| {
+            let mut state = self.state.lock();
+            state.process(content)
+        })
     }
 
-    /// Finishes the parser and marks it as finished.
-    fn finish(&self) -> pyo3::PyResult<()> {
-        let mut state = self.state.lock();
+    /// Finishes the parser without holding the GIL and marks it as finished.
+    fn finish(&self, py: pyo3::Python<'_>) -> pyo3::PyResult<()> {
+        py.detach(|| {
+            let mut state = self.state.lock();
 
-        if matches!(&*state, ParserState::Finished(..) | ParserState::Dropped) {
-            return Err(pyo3::PyErr::new::<pyo3::exceptions::PyRuntimeError, _>(
-                "The parser is already finished",
-            ));
-        }
+            if matches!(&*state, ParserState::Finished(..) | ParserState::Dropped) {
+                return Err(pyo3::PyErr::new::<pyo3::exceptions::PyRuntimeError, _>(
+                    "The parser is already finished",
+                ));
+            }
 
-        let dom = std::mem::replace(&mut *state, ParserState::Dropped);
-        let _ = std::mem::replace(&mut *state, ParserState::Finished(dom.finish()));
+            let dom = std::mem::replace(&mut *state, ParserState::Dropped);
+            let _ = std::mem::replace(&mut *state, ParserState::Finished(dom.finish()));
 
-        Ok(())
+            Ok(())
+        })
     }
 
     /// Converts the self into `PyTreeDom`.
@@ -476,10 +609,7 @@ pub(crate) fn parse(
     content: Input,
     options: PyParserOptions,
 ) -> pyo3::PyResult<super::tree::PyTreeDom> {
-    let content = match &content {
-        Input::Bytes(b) => b,
-        Input::Str(s) => s.as_bytes(),
-    };
+    let content = content.as_slice();
 
     // html5ever's parser is not `Send`, so it is created and dropped inside `detach`.
     let dom = py.detach(|| {
@@ -501,14 +631,16 @@ pub fn serialize(
 ) -> pyo3::PyResult<Vec<u8>> {
     let node = node.as_node_guard();
 
+    let mut writer = Vec::with_capacity(10);
+    let dom = node.tree.lock();
+
     let is_html = match is_html {
         Some(x) => x,
         None => {
-            let tree = node.tree.lock();
-            if tree.html_document() {
+            if dom.html_document() {
                 true
             } else {
-                let ns = tree.namespaces();
+                let ns = dom.namespaces();
 
                 if ns.is_empty() {
                     false
@@ -520,9 +652,6 @@ pub fn serialize(
             }
         }
     };
-
-    let mut writer = Vec::with_capacity(10);
-    let dom = node.tree.lock();
 
     let serializer = ::treedom::Serializer::new(&dom, node.id, indent);
 

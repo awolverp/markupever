@@ -1,11 +1,10 @@
 use std::sync::Arc;
-use std::sync::atomic;
 
 /// Iterates the nodes in insert order - don't matter which are orphan which not
-#[pyo3::pyclass(name = "Iterator", module = "markupever._rustlib.iter", frozen)]
+#[pyo3::pyclass(name = "Iterator", module = "markupever._rustlib.iter")]
 pub struct PyIterator {
     dom: Arc<parking_lot::Mutex<::treedom::IDTreeDOM>>,
-    index: atomic::AtomicUsize,
+    index: usize,
 }
 
 #[pyo3::pymethods]
@@ -14,7 +13,7 @@ impl PyIterator {
     fn new(dom: &crate::tree::PyTreeDom) -> Self {
         Self {
             dom: dom.dom.clone(),
-            index: atomic::AtomicUsize::new(0),
+            index: 0,
         }
     }
 
@@ -22,20 +21,16 @@ impl PyIterator {
         self_
     }
 
-    fn __next__(&self) -> pyo3::PyResult<crate::nodes::NodeGuard> {
-        let node = {
-            let tree = self.dom.lock();
+    fn __next__(&mut self) -> pyo3::PyResult<crate::nodes::NodeGuard> {
+        let tree = self.dom.lock();
 
-            // NOTE:
-            // Unfortunately the ego_tree crate does not let us to use directly usize for getting nodes.
-            match tree.nodes().nth(self.index.load(atomic::Ordering::Relaxed)) {
-                Some(x) => crate::nodes::NodeGuard::from_noderef(self.dom.clone(), x),
-                None => return Err(pyo3::PyErr::new::<pyo3::exceptions::PyStopIteration, _>(())),
+        match tree.get_by_index(self.index) {
+            Some(x) => {
+                self.index += 1;
+                Ok(crate::nodes::NodeGuard::from_noderef(self.dom.clone(), x))
             }
-        };
-
-        self.index.fetch_add(1, atomic::Ordering::Relaxed);
-        Ok(node)
+            None => Err(pyo3::PyErr::new::<pyo3::exceptions::PyStopIteration, _>(())),
+        }
     }
 }
 

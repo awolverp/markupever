@@ -3,8 +3,6 @@ use pyo3::types::{PyAnyMethods, PyModuleMethods};
 mod iterator;
 mod traverse;
 
-pub use traverse::PyTraverse;
-
 #[cold]
 pub fn register_iter_module(m: &pyo3::Bound<'_, pyo3::types::PyModule>) -> pyo3::PyResult<()> {
     let iter_module = pyo3::types::PyModule::new(m.py(), "iter")?;

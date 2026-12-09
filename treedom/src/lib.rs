@@ -2,11 +2,13 @@ pub mod atomic;
 mod dom;
 pub mod interface;
 mod parser;
+mod thread_bound;
 
 pub use dom::IDTreeDOM;
 pub use dom::NamespaceMap;
 pub use dom::Serializer;
 pub use parser::ParserSink;
+pub use thread_bound::ThreadBound;
 
 pub use markup5ever;
 pub use tendril;

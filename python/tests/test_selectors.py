@@ -17,7 +17,9 @@ def test_scope_on_a_document_is_the_root_element():
 
 
 def test_select_on_an_element_does_not_return_that_element():
-    outer = next(iter(markupever.parse("<div class='box'><div class='box'></div></div>").select("div.box")))
+    outer = next(
+        iter(markupever.parse("<div class='box'><div class='box'></div></div>").select("div.box"))
+    )
 
     assert [element.class_list for element in outer.select("div")] == [["box"]]
     assert [element.class_list for element in outer.select(":scope")] == [["box"]]
@@ -162,3 +164,39 @@ def test_empty_ignores_zero_length_text():
     whitespace = markupever.parse("<div> </div><p></p>")
     names = [e.name.local for e in whitespace.select("div:empty")]
     assert "div" not in names
+
+
+def test_select_caches_nth_and_has_across_many_siblings():
+    items = []
+    for i in range(500):
+        inner = "<em>hit</em>" if i % 5 == 0 else "<span>miss</span>"
+        items.append(f"<div class='row' data-i='{i}'>{inner}</div>")
+    doc = markupever.parse("".join(items), markupever.HtmlOptions(full_document=False))
+
+    odd_ids = [int(el.attrs["data-i"]) for el in doc.select("div.row:nth-child(odd)")]
+    assert odd_ids == list(range(0, 500, 2))
+
+    every_third = [int(el.attrs["data-i"]) for el in doc.select("div.row:nth-of-type(3n+1)")]
+    assert every_third == list(range(0, 500, 3))
+
+    with_em = [int(el.attrs["data-i"]) for el in doc.select("div.row:has(em)")]
+    assert with_em == list(range(0, 500, 5))
+
+
+def test_select_scope_with_has_and_detach_during_iteration():
+    doc = markupever.parse(
+        "<section><div class='outer'><p>1</p><p>2</p><p>3</p></div></section>",
+        markupever.HtmlOptions(full_document=False),
+    )
+    outer = doc.select_one("div.outer")
+    assert outer is not None
+
+    assert [el.name.local for el in outer.select(":scope:has(p)")] == ["div"]
+    assert [el.text() for el in outer.select(":scope > p")] == ["1", "2", "3"]
+
+    seen = []
+    for el in outer.select("p"):
+        seen.append(el.text())
+        el.detach()
+    assert seen == ["1", "2", "3"]
+    assert outer.serialize() == '<div class="outer"></div>'

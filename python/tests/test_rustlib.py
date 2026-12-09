@@ -638,3 +638,36 @@ def test_iter_submodule():
 
     for name in rl.iter.__all__:
         assert getattr(rl.iter, name).__module__ == "markupever._rustlib.iter", name
+
+
+def test_iterator_many_nodes_and_mid_iteration_append():
+    dom = rl.TreeDom()
+    created = [rl.Text(dom, str(i)) for i in range(1_000)]
+
+    it = rl.iter.Iterator(dom)
+    first = next(it)
+    assert isinstance(first, rl.Document)
+
+    late = rl.Text(dom, "late")
+    yielded = list(it)
+    assert len(yielded) == len(created) + 1
+    assert yielded[:-1] == created
+    assert yielded[-1] == late
+
+
+def test_attrs_list_read_operations():
+    dom = rl.TreeDom()
+    elem = rl.Element(dom, "div", [("a", "1"), ("b", "2"), ("c", "3")], False, False)
+
+    assert len(elem.attrs) == 3
+    assert elem.attrs.get_by_index(1) == (rl.QualName("b"), "2")
+    with pytest.raises(IndexError):
+        elem.attrs.get_by_index(3)
+
+    items = elem.attrs.items()
+    assert len(items) == 3
+    assert list(items) == [
+        (rl.QualName("a"), "1"),
+        (rl.QualName("b"), "2"),
+        (rl.QualName("c"), "3"),
+    ]

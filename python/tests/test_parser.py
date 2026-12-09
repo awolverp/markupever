@@ -332,3 +332,93 @@ def test_fragment_iteration_skips_parser_orphans():
     assert not any(
         node.parent is None and not isinstance(node, markupever.dom.Document) for node in dom
     )
+
+
+@pytest.mark.parametrize(
+    "content, options",
+    [
+        ("<p>text</p>" * 100_000, markupever.HtmlOptions()),
+        ("<root>" + "<a>text</a>" * 100_000 + "</root>", markupever.XmlOptions()),
+    ],
+    ids=["html", "xml"],
+)
+@pytest.mark.skipif(not getattr(sys, "_is_gil_enabled", lambda: True)(), reason="no GIL")
+def test_parser_and_parse_file_release_gil(content, options):
+    import io
+    import time
+    from concurrent.futures import ThreadPoolExecutor
+
+    encoded = content.encode("utf-8")
+
+    def run_stream():
+        start = time.perf_counter()
+        parser = markupever.Parser(options)
+        mid = len(content) // 2
+        parser.process(content[:mid])
+        parser.process(content[mid:])
+        parser.finish()
+        parser.into_dom()
+        return time.perf_counter() - start
+
+    def run_file():
+        start = time.perf_counter()
+        markupever.parse_file(io.BytesIO(encoded), options)
+        return time.perf_counter() - start
+
+    for target in (run_stream, run_file):
+        longest_pause = 0.0
+        with ThreadPoolExecutor(1) as executor:
+            last = time.perf_counter()
+            future = executor.submit(target)
+            while not future.done():
+                now = time.perf_counter()
+                longest_pause = max(longest_pause, now - last)
+                last = now
+            longest_pause = max(longest_pause, time.perf_counter() - last)
+
+        assert longest_pause < future.result() / 2
+
+
+def test_parser_mixed_str_and_bytes_utf8():
+    # Split 2-, 3-, and 4-byte sequences across bytes chunks (including an empty chunk),
+    # then transition cleanly to str chunks.
+    parser = markupever.Parser(markupever.HtmlOptions(full_document=False))
+    for chunk in (
+        b"<p>Caf",
+        b"\xc3",
+        b"",
+        b"\xa9 ",
+        b"\xe2\x82",
+        b"\xac ",
+        b"\xf0\x9f",
+        b"\x98",
+        b"\x80 ",
+        "world</p>",
+    ):
+        parser.process(chunk)
+    parser.finish()
+    assert parser.errors() == []
+    assert parser.into_dom().serialize() == "<p>Café € 😀 world</p>"
+
+    # Incomplete UTF-8 prefix interrupted by a str chunk emits one invalid-sequence error.
+    parser = markupever.Parser(markupever.HtmlOptions(full_document=False))
+    parser.process(b"<p>\xe2\x82")
+    parser.process("(ok)</p>")
+    parser.finish()
+    assert parser.errors() == ["invalid byte sequence"]
+    assert parser.into_dom().serialize() == "<p>\ufffd(ok)</p>"
+
+    # Incomplete UTF-8 prefix interrupted by an invalid continuation byte.
+    parser = markupever.Parser(markupever.HtmlOptions(full_document=False))
+    parser.process(b"<p>\xc3")
+    parser.process(b"\x28</p>")
+    parser.finish()
+    assert parser.errors() == ["invalid byte sequence"]
+    assert parser.into_dom().serialize() == "<p>\ufffd(</p>"
+
+    # Incomplete UTF-8 prefix at EOF emits an incomplete-sequence error on finish().
+    parser = markupever.Parser(markupever.HtmlOptions(full_document=False))
+    parser.process(b"<p>\xf0\x9f")
+    parser.finish()
+    assert parser.errors() == ["incomplete byte sequence at end of stream"]
+    assert parser.into_dom().serialize() == "<p>\ufffd</p>"
