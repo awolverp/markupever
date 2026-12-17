@@ -1,56 +1,38 @@
 [package]
 name = "markupever"
-version.workspace = true
-edition.workspace = true
-description = "The fast, most optimal, and correct HTML & XML parsing library."
-readme.workspace = true
-homepage.workspace = true
-repository.workspace = true
-license.workspace = true
-
-[lib]
-crate-type = ["cdylib"]
-name = "markupever"
-
-[dependencies]
-hashbrown = {
-  version = "0.17",
-  default-features = false,
-  features = [
-    "default-hasher",
-    "inline-more",
-  ]
-}
-matching = { path = "matching" }
-parking_lot = { version = "0.12" }
-pyo3 = {
-  version = "0.30.1",
-  default-features = false,
-  features = [
-    "extension-module",
-    "macros",
-  ]
-}
-treedom = { path = "treedom" }
-
-[lints.clippy]
-dbg_macro = "warn"
-print_stdout = "warn"
-
-[workspace]
-members = ["matching", "treedom"]
-
-[workspace.package]
-version = "0.5.2"
+version = "0.6.0"
 edition = "2024"
 readme = "README.md"
 homepage = "https://github.com/awolverp/markupever"
 repository = "https://github.com/awolverp/markupever.git"
 license = "MIT"
 
+[lib]
+crate-type = ["cdylib"]
+name = "markupever"
+
+[dependencies]
+html5ever = { version = "0.40.1", default-features = false }
+indextree = { version = "4.9.2", default-features = false, features = ["std"] }
+pyo3 = {version = "0.30.1", default-features = false, features = ["extension-module", "macros"]}
+quick-xml = { version = "0.42.0", default-features = false }
+selectors = { version = "0.44.0", default-features = false }
+smallvec = { version = "1.16.6", default-features = false }
+strum = { version = "0.28.0", default-features = false, features = ["std", "derive"] }
+
+[lints]
+clippy = { dbg_macro="warn", print_stderr="warn", print_stdout="warn" }
+
+[profile.dev]
+debug = "line-tables-only"
+strip = true
+lto = true
+
 [profile.release]
+opt-level = 3
 debug = false
-strip = "symbols"
-lto = "fat"
+strip = true
+lto = true
+panic = "unwind"
 incremental = false
 codegen-units = 1
