@@ -53,3 +53,7 @@ target-version = "py310"
 [tool.ruff.lint]
 ignore = ["DTZ00"]
 select = ["RUF022"]
+
+[tool.pytest]
+minversion = "9.0"
+testpaths = []

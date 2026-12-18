@@ -11,6 +11,7 @@ pub use node::ElementAttrs;
 pub use node::NodeData;
 pub use node::ProcessingInstruction;
 pub use node::Text;
+pub use node::into_atomic_tendril;
 
 mod namespaces;
 pub use namespaces::NamespaceMap;
@@ -19,6 +20,7 @@ mod serializer;
 pub use serializer::Serializer;
 
 mod htmlparser;
+pub use htmlparser::HtmlParser;
 
 /// The markup language mode associated with a [`TreeDom`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -26,9 +28,9 @@ pub enum DocumentKind {
     /// Document kind has not been determined or was constructed manually.
     Unknown,
     /// Document parsed or treated as HTML.
-    HTML,
+    Html,
     /// Document parsed or treated as XML.
-    XML,
+    Xml,
 }
 
 /// An arena-backed DOM tree stored in an [`indextree::Arena`].
@@ -51,12 +53,7 @@ pub struct TreeDom {
 
 impl TreeDom {
     /// Creates a new [`TreeDom`] initialized with a single `root` node.
-    ///
-    /// - `root`: Root node payload (for example, [`Document`] or a fragment [`Element`]).
-    /// - `namespaces`: Initial [`NamespaceMap`] for active prefix bindings.
-    /// - `fragment_context`: Context element [`html5ever::QualName`] if parsing a fragment.
-    /// - `document_kind`: Markup dialect for this tree.
-    /// - `quirks_mode`: HTML quirks mode associated with the document.
+    #[inline(always)]
     pub fn new(
         root: impl Into<NodeData>,
         namespaces: NamespaceMap,
@@ -64,7 +61,19 @@ impl TreeDom {
         document_kind: DocumentKind,
         quirks_mode: html5ever::interface::QuirksMode,
     ) -> Self {
-        let mut arena = indextree::Arena::with_capacity(1);
+        Self::with_capacity(1, root, namespaces, fragment_context, document_kind, quirks_mode)
+    }
+
+    /// Creates a new [`TreeDom`] with `arena` pre-allocated for at least `capacity` nodes.
+    pub fn with_capacity(
+        capacity: usize,
+        root: impl Into<NodeData>,
+        namespaces: NamespaceMap,
+        fragment_context: Option<html5ever::QualName>,
+        document_kind: DocumentKind,
+        quirks_mode: html5ever::interface::QuirksMode,
+    ) -> Self {
+        let mut arena = indextree::Arena::with_capacity(capacity);
         let root = arena.new_node(root.into());
 
         Self { arena, root, namespaces, fragment_context, document_kind, quirks_mode }
@@ -91,3 +100,6 @@ impl TreeDom {
         self.arena.get_data(id)
     }
 }
+
+#[cfg(test)]
+mod tests;

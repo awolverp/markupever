@@ -26,7 +26,7 @@ extension-module = ["pyo3/extension-module"]
 nightly = []
 
 [lints]
-clippy = { dbg_macro="warn", print_stderr="warn", print_stdout="warn" }
+clippy = { dbg_macro = "warn", print_stderr = "warn", print_stdout = "warn" }
 
 [profile.dev]
 debug = "line-tables-only"
