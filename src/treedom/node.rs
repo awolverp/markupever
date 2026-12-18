@@ -204,7 +204,7 @@ pub enum NodeData {
     /// A text (character data) node.
     Text(Text),
     /// An HTML, SVG, or MathML element.
-    Element(Element),
+    Element(Box<Element>),
     /// A `<?target data?>` processing instruction.
     ProcessingInstruction(ProcessingInstruction),
 }
@@ -228,6 +228,11 @@ impl_nodedata_from_trait!(
     Doctype Doctype
     Comment Comment
     Text Text
-    Element Element
     ProcessingInstruction ProcessingInstruction
 );
+
+impl From<Element> for NodeData {
+    fn from(value: Element) -> Self {
+        Self::Element(Box::new(value))
+    }
+}

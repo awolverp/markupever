@@ -15,10 +15,10 @@ name = "markupever"
 html5ever = { version = "0.40.1", default-features = false }
 indextree = { version = "4.9.2", default-features = false, features = ["std"] }
 pyo3 = {version = "0.30.1", default-features = false, features = ["macros"]}
-quick-xml = { version = "0.42.0", default-features = false }
 selectors = { version = "0.44.0", default-features = false }
 smallvec = { version = "1.16.6", default-features = false }
 strum = { version = "0.28.0", default-features = false, features = ["std", "derive"] }
+xml5ever = "0.40.0"
 
 [features]
 default = ["nightly", "extension-module"]

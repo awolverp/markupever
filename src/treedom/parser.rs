@@ -1,4 +1,4 @@
-//! HTML5 tree sink and parser integration for [`super::TreeDom`].
+//! HTML5 and XML [`html5ever::interface::TreeSink`] parser integration for [`super::TreeDom`].
 
 use std::borrow;
 use std::cell;
@@ -8,21 +8,28 @@ use super::NamespaceMap;
 use super::TreeDom;
 use super::node;
 
-/// html5ever parser integration for [`TreeDom`].
+/// [`html5ever::interface::TreeSink`] implementation for [`TreeDom`].
 ///
-/// Use this to build a [`TreeDom`] from HTML using [`html5ever::Parser`]
+/// Builds a [`TreeDom`] incrementally from either HTML ([`html5ever::Parser`])
+/// or XML ([`xml5ever::driver::XmlParser`]).
 #[derive(Debug)]
-pub struct HtmlParser {
+pub struct ParserSink {
+    /// Target DOM tree populated during parsing.
     dom: cell::RefCell<TreeDom>,
+    /// Parse errors reported by the tokenizer or tree builder.
     errors: cell::RefCell<Vec<borrow::Cow<'static, str>>>,
+    /// Current 1-based line number tracked by the parser (not updated by `xml5ever`).
     lineno: cell::Cell<u64>,
+    /// Detached context element created for HTML fragment parsing, freed in [`ParserSink::into_dom`].
     fragment_context_node: Option<indextree::NodeId>,
 }
 
-impl HtmlParser {
+impl ParserSink {
+    /// Creates a new [`ParserSink`] whose underlying [`TreeDom`] arena starts with `capacity`.
     fn with_capacity(
         capacity: usize,
         fragment_context: Option<html5ever::QualName>,
+        document_kind: DocumentKind,
         quirks_mode: html5ever::interface::QuirksMode,
     ) -> Self {
         let dom = TreeDom::with_capacity(
@@ -30,7 +37,7 @@ impl HtmlParser {
             node::Document,
             NamespaceMap::default(),
             fragment_context,
-            DocumentKind::Html,
+            document_kind,
             quirks_mode,
         );
         Self {
@@ -42,7 +49,12 @@ impl HtmlParser {
     }
 }
 
-impl HtmlParser {
+impl ParserSink {
+    /// Consumes the sink and returns the constructed [`TreeDom`].
+    ///
+    /// For HTML fragments, reparents the parsed children from the synthetic `<html>`
+    /// wrapper onto the document root and removes both the wrapper and context element
+    /// from the arena without cloning the tree.
     pub fn into_dom(self) -> TreeDom {
         let mut dom = self.dom.into_inner();
 
@@ -62,50 +74,82 @@ impl HtmlParser {
         dom
     }
 
+    /// Returns a shared borrow of the parse errors recorded while parsing.
     pub fn errors(&self) -> cell::Ref<'_, Vec<borrow::Cow<'static, str>>> {
         self.errors.borrow()
     }
 
+    /// Returns the last 1-based line number reported by the parser (always `1` for XML).
     pub fn lineno(&self) -> u64 {
         self.lineno.get()
     }
-
-    pub fn parse_document(
-        capacity_hint: usize,
-        tokenizer: html5ever::tokenizer::TokenizerOpts,
-        tree_builder: html5ever::tree_builder::TreeBuilderOpts,
-    ) -> html5ever::driver::Parser<Self> {
-        let sink = Self::with_capacity(capacity_hint, None, tree_builder.quirks_mode);
-        let opts = html5ever::driver::ParseOpts { tokenizer, tree_builder };
-        html5ever::driver::parse_document(sink, opts)
-    }
-
-    pub fn parse_fragment(
-        capacity_hint: usize,
-        context: html5ever::QualName,
-        tokenizer: html5ever::tokenizer::TokenizerOpts,
-        tree_builder: html5ever::tree_builder::TreeBuilderOpts,
-    ) -> html5ever::driver::Parser<Self> {
-        let quirks_mode = tree_builder.quirks_mode;
-        let scripting_enabled = tree_builder.scripting_enabled;
-
-        let mut sink = Self::with_capacity(capacity_hint, Some(context.clone()), quirks_mode);
-        // Create the context element explicitly so `into_dom` can free it without cloning the tree.
-        let context_elem = html5ever::interface::create_element(&sink, context, Vec::new());
-        sink.fragment_context_node = Some(context_elem);
-
-        let opts = html5ever::driver::ParseOpts { tokenizer, tree_builder };
-        html5ever::driver::parse_fragment_for_element(
-            sink,
-            opts,
-            context_elem,
-            scripting_enabled,
-            None,
-        )
-    }
 }
 
-impl html5ever::interface::TreeSink for HtmlParser {
+/// Creates a streaming [`html5ever::Parser`] configured for a full HTML document.
+///
+/// Pre-allocates the [`TreeDom`] arena for at least `capacity_hint` nodes.
+pub fn create_html_document_parser(
+    capacity_hint: usize,
+    tokenizer: html5ever::tokenizer::TokenizerOpts,
+    tree_builder: html5ever::tree_builder::TreeBuilderOpts,
+) -> html5ever::driver::Parser<ParserSink> {
+    let sink = ParserSink::with_capacity(
+        capacity_hint,
+        None,
+        DocumentKind::Html,
+        tree_builder.quirks_mode,
+    );
+    let opts = html5ever::driver::ParseOpts { tokenizer, tree_builder };
+    html5ever::driver::parse_document(sink, opts)
+}
+
+/// Creates a streaming [`html5ever::Parser`] for an HTML fragment in `context`.
+///
+/// Pre-allocates the [`TreeDom`] arena for at least `capacity_hint` nodes.
+/// Parsed nodes are attached directly under the root in [`ParserSink::into_dom`].
+pub fn create_html_fragment_parser(
+    capacity_hint: usize,
+    context: html5ever::QualName,
+    tokenizer: html5ever::tokenizer::TokenizerOpts,
+    tree_builder: html5ever::tree_builder::TreeBuilderOpts,
+) -> html5ever::driver::Parser<ParserSink> {
+    let quirks_mode = tree_builder.quirks_mode;
+    let scripting_enabled = tree_builder.scripting_enabled;
+
+    let mut sink = ParserSink::with_capacity(
+        capacity_hint,
+        Some(context.clone()),
+        DocumentKind::Html,
+        quirks_mode,
+    );
+    // Create the context element explicitly so `into_dom` can free it without cloning the tree.
+    let context_elem = html5ever::interface::create_element(&sink, context, Vec::new());
+    sink.fragment_context_node = Some(context_elem);
+
+    let opts = html5ever::driver::ParseOpts { tokenizer, tree_builder };
+    html5ever::driver::parse_fragment_for_element(sink, opts, context_elem, scripting_enabled, None)
+}
+
+/// Creates a streaming [`xml5ever::driver::XmlParser`] configured for an XML document.
+///
+/// Pre-allocates the [`TreeDom`] arena for at least `capacity_hint` nodes and sets
+/// [`DocumentKind::Xml`].
+pub fn create_xml_document_parser(
+    capacity_hint: usize,
+    tokenizer: xml5ever::tokenizer::XmlTokenizerOpts,
+) -> xml5ever::driver::XmlParser<ParserSink> {
+    let sink = ParserSink::with_capacity(
+        capacity_hint,
+        None,
+        DocumentKind::Xml,
+        html5ever::interface::QuirksMode::NoQuirks,
+    );
+
+    let opts = xml5ever::driver::XmlParseOpts { tokenizer, tree_builder: Default::default() };
+    xml5ever::driver::parse_document(sink, opts)
+}
+
+impl html5ever::interface::TreeSink for ParserSink {
     type Output = Self;
     type Handle = indextree::NodeId;
     type ElemName<'a> = cell::Ref<'a, html5ever::QualName>;
@@ -313,8 +357,14 @@ impl html5ever::interface::TreeSink for HtmlParser {
         content_id.remove_children(&mut dom.arena);
         clone_children(*option, content_id, &mut dom.arena);
     }
+
+    #[inline(always)]
+    fn allow_declarative_shadow_roots(&self, _: &Self::Handle) -> bool {
+        false
+    }
 }
 
+/// Appends a node or merges/appends a text chunk as the last child of `parent`.
 fn append_node(
     dom: &mut TreeDom,
     parent: indextree::NodeId,
@@ -337,6 +387,7 @@ fn append_node(
     }
 }
 
+/// Inserts a node or merges/inserts a text chunk immediately before `sibling`.
 fn append_before_sibling_node(
     dom: &mut TreeDom,
     sibling: indextree::NodeId,
@@ -362,11 +413,13 @@ fn append_before_sibling_node(
     }
 }
 
+/// Returns `true` if `element` is an HTML-namespaced element with local name `local`.
 #[inline(always)]
 fn is_html_tag(element: &node::Element, local: html5ever::LocalName) -> bool {
     element.name.ns == html5ever::ns!(html) && element.name.local == local
 }
 
+/// Finds the first descendant `<selectedcontent>` inside `select_id`, stopping at nested `<select>`.
 fn find_selectedcontent(select_id: indextree::NodeId, dom: &TreeDom) -> Option<indextree::NodeId> {
     let mut child_opt = select_id.first_child(&dom.arena);
 
@@ -388,6 +441,7 @@ fn find_selectedcontent(select_id: indextree::NodeId, dom: &TreeDom) -> Option<i
     None
 }
 
+/// Recursively clones the child subtree of `src_parent` into `dst_parent` within `arena`.
 #[cfg_attr(feature = "nightly", optimize(speed))]
 fn clone_children(
     src_parent: indextree::NodeId,

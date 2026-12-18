@@ -464,12 +464,13 @@ mod htmlparser {
     use crate::treedom::Comment;
     use crate::treedom::Document;
     use crate::treedom::DocumentKind;
-    use crate::treedom::HtmlParser;
     use crate::treedom::NodeData;
     use crate::treedom::ProcessingInstruction;
     use crate::treedom::Serializer;
     use crate::treedom::Text;
     use crate::treedom::TreeDom;
+    use crate::treedom::create_html_document_parser;
+    use crate::treedom::create_html_fragment_parser;
 
     const FULL_HTML: &str = r#"<!DOCTYPE html><html lang="en"><head><title>Document</title></head><body><template>TEST</template></body></html>"#;
 
@@ -487,7 +488,7 @@ mod htmlparser {
     #[test]
     fn parse_full_document_structure_and_metadata() {
         let parser =
-            HtmlParser::parse_document(32, Default::default(), Default::default()).one(FULL_HTML);
+            create_html_document_parser(32, Default::default(), Default::default()).one(FULL_HTML);
 
         assert!(parser.errors().is_empty());
         assert_eq!(parser.lineno(), 1);
@@ -530,14 +531,14 @@ mod htmlparser {
 
     #[test]
     fn serializer_round_trips_parsed_html() {
-        let dom = HtmlParser::parse_document(0, Default::default(), Default::default())
+        let dom = create_html_document_parser(0, Default::default(), Default::default())
             .one(FULL_HTML)
             .into_dom();
 
         assert_eq!(serialize_dom(&dom), FULL_HTML);
 
         let whitespace_html = "<!DOCTYPE html><html><head>\n</head>\n<body><p><b>a</b> <i>b</i></p>\n<pre>  x\n\n</pre>\n</body></html>";
-        let ws_dom = HtmlParser::parse_document(0, Default::default(), Default::default())
+        let ws_dom = create_html_document_parser(0, Default::default(), Default::default())
             .one(whitespace_html)
             .into_dom();
 
@@ -546,7 +547,7 @@ mod htmlparser {
 
     #[test]
     fn parse_errors_quirks_mode_and_lineno_are_tracked() {
-        let no_doctype = HtmlParser::parse_document(
+        let no_doctype = create_html_document_parser(
             8,
             html5ever::tokenizer::TokenizerOpts { exact_errors: true, ..Default::default() },
             Default::default(),
@@ -564,7 +565,7 @@ mod htmlparser {
         let comment = body.last_child(&dom.arena).unwrap();
         assert_eq!(dom.get(comment), Some(&NodeData::Comment(Comment(" note ".into()))));
 
-        let limited = HtmlParser::parse_document(8, Default::default(), Default::default())
+        let limited = create_html_document_parser(8, Default::default(), Default::default())
             .one("<!DOCTYPE HTML PUBLIC \"-//W3C//DTD HTML 4.01 Transitional//EN\" \"http://www.w3.org/TR/html4/loose.dtd\"><html></html>")
             .into_dom();
 
@@ -573,7 +574,7 @@ mod htmlparser {
 
     #[test]
     fn add_attrs_if_missing_merges_only_new_attributes() {
-        let dom = HtmlParser::parse_document(16, Default::default(), Default::default())
+        let dom = create_html_document_parser(16, Default::default(), Default::default())
             .one("<body a=1><body a=2 b=3><body b=4 c=5>")
             .into_dom();
 
@@ -598,7 +599,7 @@ mod htmlparser {
             html5ever::QualName::new(None, html5ever::ns!(html), html5ever::local_name!("tbody"));
 
         let dom =
-            HtmlParser::parse_fragment(16, tbody.clone(), Default::default(), Default::default())
+            create_html_fragment_parser(16, tbody.clone(), Default::default(), Default::default())
                 .one("<tr><td>x</td></tr>")
                 .into_dom();
 
@@ -620,7 +621,7 @@ mod htmlparser {
             html5ever::QualName::new(None, html5ever::ns!(svg), html5ever::local_name!("svg"));
 
         let svg_dom =
-            HtmlParser::parse_fragment(8, svg.clone(), Default::default(), Default::default())
+            create_html_fragment_parser(8, svg.clone(), Default::default(), Default::default())
                 .one("<path/>")
                 .into_dom();
 
@@ -637,7 +638,7 @@ mod htmlparser {
             html5ever::local_name!("template"),
         );
         let tmpl_dom =
-            HtmlParser::parse_fragment(8, template, Default::default(), Default::default())
+            create_html_fragment_parser(8, template, Default::default(), Default::default())
                 .one("<td>cell</td>")
                 .into_dom();
 
@@ -647,7 +648,7 @@ mod htmlparser {
 
     #[test]
     fn streaming_text_chunks_merge_in_append_and_foster_parenting() {
-        let mut parser = HtmlParser::parse_document(16, Default::default(), Default::default());
+        let mut parser = create_html_document_parser(16, Default::default(), Default::default());
         parser.process("<div>hel".into());
         parser.process("lo ".into());
         parser.process("world</div>".into());
@@ -660,7 +661,7 @@ mod htmlparser {
         assert_eq!(dom.get(div_children[0]), Some(&NodeData::Text(Text("hello world".into()))));
 
         // Foster parenting inside `<table>` hits `append_based_on_parent_node` + `append_before_sibling`.
-        let first_foster = HtmlParser::parse_document(16, Default::default(), Default::default())
+        let first_foster = create_html_document_parser(16, Default::default(), Default::default())
             .one("<table>first<tr><td>a</td></tr></table>")
             .into_dom();
 
@@ -681,7 +682,7 @@ mod htmlparser {
             "table"
         );
 
-        let mut foster = HtmlParser::parse_document(16, Default::default(), Default::default());
+        let mut foster = create_html_document_parser(16, Default::default(), Default::default());
         foster.process("<body><!--c--><table>foo".into());
         foster.process("bar<tr><td>baz</td></tr></table>".into());
         let foster_dom = foster.finish().into_dom();
@@ -704,7 +705,7 @@ mod htmlparser {
 
     #[test]
     fn adoption_agency_triggers_remove_from_parent_and_reparent_children() {
-        let dom = HtmlParser::parse_document(32, Default::default(), Default::default())
+        let dom = create_html_document_parser(32, Default::default(), Default::default())
             .one("<p><b>1<i>2</b>3</i></p>")
             .into_dom();
 
@@ -714,7 +715,7 @@ mod htmlparser {
 
     #[test]
     fn mathml_annotation_xml_integration_point_respects_encoding() {
-        let html_enc = HtmlParser::parse_document(16, Default::default(), Default::default())
+        let html_enc = create_html_document_parser(16, Default::default(), Default::default())
             .one(r#"<math><annotation-xml encoding="text/html"><div>foo</div></annotation-xml></math>"#)
             .into_dom();
 
@@ -739,7 +740,7 @@ mod htmlparser {
         );
         assert_eq!(&*html_enc.get(div).unwrap().try_as_element_ref().unwrap().name.local, "div");
 
-        let plain_enc = HtmlParser::parse_document(16, Default::default(), Default::default())
+        let plain_enc = create_html_document_parser(16, Default::default(), Default::default())
             .one(
                 r#"<math><annotation-xml encoding="text/plain"><mi>x</mi></annotation-xml></math>"#,
             )
@@ -774,7 +775,7 @@ mod htmlparser {
     #[test]
     fn select_clones_first_or_selected_option_into_selectedcontent() {
         // First option is cloned when none has `selected`; subsequent unselected options do not replace it.
-        let dom = HtmlParser::parse_document(32, Default::default(), Default::default())
+        let dom = create_html_document_parser(32, Default::default(), Default::default())
             .one("<select><div><span></span></div><button><selectedcontent></selectedcontent></button><option>First</option><option>Second</option></select>")
             .into_dom();
 
@@ -787,7 +788,7 @@ mod htmlparser {
         assert_eq!(selectedcontent.children(&dom.arena).count(), 1);
 
         // An explicit `selected` option replaces the previously cloned content, including nested elements.
-        let selected_dom = HtmlParser::parse_document(32, Default::default(), Default::default())
+        let selected_dom = create_html_document_parser(32, Default::default(), Default::default())
             .one("<select><button><selectedcontent></selectedcontent></button><option>First</option><option selected><b>Chosen</b></option></select>")
             .into_dom();
 
@@ -816,7 +817,7 @@ mod htmlparser {
         );
 
         // `<option>` without `<selectedcontent>` or outside `<select>` is a safe no-op.
-        let noop_dom = HtmlParser::parse_document(16, Default::default(), Default::default())
+        let noop_dom = create_html_document_parser(16, Default::default(), Default::default())
             .one("<select><option>Plain</option></select><option>Orphan</option>")
             .into_dom();
 
@@ -824,8 +825,26 @@ mod htmlparser {
     }
 
     #[test]
+    fn declarative_shadow_root_template_stays_regular_element_without_orphan() {
+        let html = r#"<div><template shadowrootmode="open"><p>shadow</p></template></div>"#;
+        let dom = create_html_document_parser(16, Default::default(), Default::default())
+            .one(html)
+            .into_dom();
+
+        // Nodes: Document, html, head, body, div, template, p, "shadow".
+        // Overriding `allow_declarative_shadow_roots` to `false` avoids allocating an
+        // orphaned `<template>` node before falling back to regular template insertion.
+        assert_eq!(dom.arena.len(), 8);
+        assert_eq!(dom.arena.live_count(), 8);
+        assert_eq!(
+            serialize_dom(&dom),
+            r#"<html><head></head><body><div><template shadowrootmode="open"><p>shadow</p></template></div></body></html>"#,
+        );
+    }
+
+    #[test]
     fn direct_treesink_primitives_cover_remaining_branches() {
-        let wrapper = HtmlParser::parse_document(8, Default::default(), Default::default());
+        let wrapper = create_html_document_parser(8, Default::default(), Default::default());
         let sink = &wrapper.tokenizer.sink.sink;
         let doc = sink.get_document();
         assert!(sink.same_node(&doc, &doc));
@@ -921,5 +940,177 @@ mod htmlparser {
         );
         assert_eq!(dom.get(tmpl_children[2]), Some(&NodeData::Text(Text("mid".into()))));
         assert_eq!(dom.get(tmpl_children[3]), Some(&NodeData::Comment(Comment("c".into()))));
+    }
+}
+
+mod xmlparser {
+    use html5ever::tendril::TendrilSink;
+
+    use crate::treedom::Comment;
+    use crate::treedom::Document;
+    use crate::treedom::DocumentKind;
+    use crate::treedom::NodeData;
+    use crate::treedom::ProcessingInstruction;
+    use crate::treedom::Serializer;
+    use crate::treedom::Text;
+    use crate::treedom::TreeDom;
+    use crate::treedom::create_xml_document_parser;
+
+    const XML: &str = r#"<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE suite SYSTEM "http://testng.org/testng-1.0.dtd"><suite name="TestSuite"><test name="TestProject"><classes><class name="package.firstClassName" /><class name="package.secondClassName" /></classes></test></suite>"#;
+
+    fn serialize_xml(dom: &TreeDom) -> String {
+        let mut buf = Vec::new();
+        xml5ever::serialize::serialize(
+            &mut buf,
+            &Serializer::new(dom, dom.root, 0),
+            Default::default(),
+        )
+        .unwrap();
+        String::from_utf8(buf).unwrap()
+    }
+
+    #[test]
+    fn parse_xml_document_structure_and_metadata() {
+        let parser = create_xml_document_parser(32, Default::default()).one(XML);
+
+        assert!(parser.errors().is_empty());
+        assert_eq!(parser.lineno(), 1);
+
+        let dom = parser.into_dom();
+        assert_eq!(dom.document_kind, DocumentKind::Xml);
+        assert_eq!(dom.quirks_mode, html5ever::interface::QuirksMode::NoQuirks);
+        assert!(dom.fragment_context.is_none());
+        assert_eq!(dom.get(dom.root), Some(&NodeData::Document(Document)));
+
+        let root_children: Vec<_> = dom.root.children(&dom.arena).collect();
+        assert_eq!(root_children.len(), 3);
+        assert_eq!(
+            dom.get(root_children[0]),
+            Some(&NodeData::ProcessingInstruction(ProcessingInstruction {
+                target: "xml".into(),
+                data: "version=\"1.0\" encoding=\"UTF-8\"".into(),
+            }))
+        );
+
+        let doctype = dom.get(root_children[1]).unwrap().try_as_doctype_ref().unwrap();
+        assert_eq!(&*doctype.name, "suite");
+        assert_eq!(&*doctype.public_id, "");
+        assert_eq!(&*doctype.system_id, "http://testng.org/testng-1.0.dtd");
+
+        let suite = root_children[2];
+        let suite_el = dom.get(suite).unwrap().try_as_element_ref().unwrap();
+        assert_eq!(&*suite_el.name.local, "suite");
+        assert_eq!(
+            suite_el.attrs.get(&html5ever::QualName::new(
+                None,
+                html5ever::ns!(),
+                html5ever::LocalName::from("name"),
+            )),
+            Some("TestSuite")
+        );
+
+        let test = suite.first_child(&dom.arena).unwrap();
+        assert_eq!(&*dom.get(test).unwrap().try_as_element_ref().unwrap().name.local, "test");
+
+        let classes = test.first_child(&dom.arena).unwrap();
+        let class_nodes: Vec<_> = classes.children(&dom.arena).collect();
+        assert_eq!(class_nodes.len(), 2);
+        assert_eq!(
+            &*dom.get(class_nodes[0]).unwrap().try_as_element_ref().unwrap().name.local,
+            "class"
+        );
+        assert_eq!(
+            &*dom.get(class_nodes[1]).unwrap().try_as_element_ref().unwrap().name.local,
+            "class"
+        );
+    }
+
+    #[test]
+    fn xml_serializer_round_trips_parsed_xml() {
+        let dom = create_xml_document_parser(32, Default::default()).one(XML).into_dom();
+        assert_eq!(
+            serialize_xml(&dom),
+            r#"<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE suite SYSTEM "http://testng.org/testng-1.0.dtd"><suite name="TestSuite"><test name="TestProject"><classes><class name="package.firstClassName"></class><class name="package.secondClassName"></class></classes></test></suite>"#
+        );
+    }
+
+    #[test]
+    fn parse_xml_namespaces_and_prefixed_elements() {
+        let input = r#"<root xmlns="urn:example:default" xmlns:svg="http://www.w3.org/2000/svg"><svg:svg xml:lang="en"><svg:path d="M0 0"/></svg:svg><item/></root>"#;
+        let dom = create_xml_document_parser(16, Default::default()).one(input).into_dom();
+
+        assert_eq!(
+            dom.namespaces().get(&html5ever::Prefix::from("svg")).unwrap().collect::<Vec<_>>(),
+            vec![&html5ever::ns!(svg)]
+        );
+
+        let root = dom.root.first_child(&dom.arena).unwrap();
+        let root_el = dom.get(root).unwrap().try_as_element_ref().unwrap();
+        assert_eq!(&*root_el.name.ns, "urn:example:default");
+        assert_eq!(&*root_el.name.local, "root");
+
+        let svg = root.first_child(&dom.arena).unwrap();
+        let svg_el = dom.get(svg).unwrap().try_as_element_ref().unwrap();
+        assert_eq!(svg_el.name.prefix.as_deref(), Some("svg"));
+        assert_eq!(svg_el.name.ns, html5ever::ns!(svg));
+        assert_eq!(&*svg_el.name.local, "svg");
+        assert_eq!(
+            svg_el.attrs.get(&html5ever::QualName::new(
+                Some(html5ever::Prefix::from("xml")),
+                html5ever::ns!(xml),
+                html5ever::local_name!("lang"),
+            )),
+            Some("en")
+        );
+
+        let path = svg.first_child(&dom.arena).unwrap();
+        let path_el = dom.get(path).unwrap().try_as_element_ref().unwrap();
+        assert_eq!(path_el.name.prefix.as_deref(), Some("svg"));
+        assert_eq!(path_el.name.ns, html5ever::ns!(svg));
+        assert_eq!(&*path_el.name.local, "path");
+
+        let item = svg.next_sibling(&dom.arena).unwrap();
+        let item_el = dom.get(item).unwrap().try_as_element_ref().unwrap();
+        assert_eq!(&*item_el.name.ns, "urn:example:default");
+        assert_eq!(&*item_el.name.local, "item");
+    }
+
+    #[test]
+    fn parse_xml_comments_entities_pi_and_streaming_text() {
+        let mut parser = create_xml_document_parser(16, Default::default());
+        parser.process("<doc><!-- note -->".into());
+        parser.process("<?custom do=\"it\"?>".into());
+        parser.process("&#83;&amp;".into());
+        parser.process("<![CDATA[<raw>]]></doc>".into());
+        let dom = parser.finish().into_dom();
+
+        let doc = dom.root.first_child(&dom.arena).unwrap();
+        let children: Vec<_> = doc.children(&dom.arena).collect();
+        assert_eq!(children.len(), 3);
+        assert_eq!(dom.get(children[0]), Some(&NodeData::Comment(Comment(" note ".into()))));
+        assert_eq!(
+            dom.get(children[1]),
+            Some(&NodeData::ProcessingInstruction(ProcessingInstruction {
+                target: "custom".into(),
+                data: "do=\"it\"".into(),
+            }))
+        );
+        assert_eq!(dom.get(children[2]), Some(&NodeData::Text(Text("S&<raw>".into()))));
+    }
+
+    #[test]
+    fn parse_xml_errors_on_malformed_input() {
+        let parser = create_xml_document_parser(
+            8,
+            xml5ever::tokenizer::XmlTokenizerOpts { exact_errors: true, ..Default::default() },
+        )
+        .one("<root><item></other></root>");
+
+        assert!(!parser.errors().is_empty());
+        let dom = parser.into_dom();
+        assert_eq!(dom.document_kind, DocumentKind::Xml);
+
+        let root = dom.root.first_child(&dom.arena).unwrap();
+        assert_eq!(&*dom.get(root).unwrap().try_as_element_ref().unwrap().name.local, "root");
     }
 }

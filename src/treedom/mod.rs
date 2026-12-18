@@ -19,8 +19,11 @@ pub use namespaces::NamespaceMap;
 mod serializer;
 pub use serializer::Serializer;
 
-mod htmlparser;
-pub use htmlparser::HtmlParser;
+mod parser;
+pub use parser::ParserSink;
+pub use parser::create_html_document_parser;
+pub use parser::create_html_fragment_parser;
+pub use parser::create_xml_document_parser;
 
 /// The markup language mode associated with a [`TreeDom`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
