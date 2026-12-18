@@ -24,12 +24,12 @@ rebuild-lockfiles: .uv
 
 .PHONY: build-dev  ## Build the development version of the package
 build-dev:
-	@rm -f rapidquery/*.so
+	@rm -f markupever/*.so
 	$(uv-run-no-sync) maturin develop --uv --features nightly
 
 .PHONY: build-prod  ## Build the production version of the package
 build-prod:
-	@rm -f rapidquery/*.so
+	@rm -f markupever/*.so
 	$(uv-run-no-sync) maturin develop --uv --release --features nightly
 
 .PHONY: format  ## Auto-format rust and python source files
@@ -55,7 +55,7 @@ lint: lint-python lint-rust
 
 .PHONY: test-rust  ## Run Rust tests
 test-rust:
-	cargo test --workspace --no-default-features --features nightly --all-targets
+	cargo test --all-targets
 
 .PHONY: test-python  ## Run Python tests
 test-python:
@@ -77,7 +77,7 @@ clean:
 	rm -rf .ruff_cache
 	rm -rf .hypothesis
 	rm -rf *.egg-info
-	rm -rf rapidquery/*.so
+	rm -rf markupever/*.so
 
 .PHONY: help  ## Display this message
 help:

@@ -1,3 +1,5 @@
+//! DOM node payloads, [`AtomicTendril`] string buffers, and cached element attributes.
+
 use html5ever::tendril;
 
 /// A thread-safe, UTF-8–encoded string buffer backed by [`html5ever::tendril::Tendril`].
@@ -30,11 +32,11 @@ pub struct Doctype {
 /// and source view. In XML contexts (such as SVG or MathML), the character
 /// sequence `--` is not permitted inside a comment.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct Comment(AtomicTendril);
+pub struct Comment(pub AtomicTendril);
 
 /// A character data (text) node within a document.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct Text(AtomicTendril);
+pub struct Text(pub AtomicTendril);
 
 /// Stores an element's attributes in a cache-friendly, inline-allocated list
 /// alongside lazy caches for `id` and parsed CSS classes.
@@ -78,7 +80,7 @@ impl ElementAttrs {
     }
 
     /// Returns the value of the first attribute matching the given `QualName`, if present.
-    #[inline]
+    #[inline(always)]
     pub fn get(&self, name: &html5ever::QualName) -> Option<&str> {
         self.attrs.iter().find(|(k, _)| k == name).map(|(_, v)| &**v)
     }
@@ -87,7 +89,6 @@ impl ElementAttrs {
     ///
     /// Prefers an unnamespaced `id` attribute and falls back to `xml:id`
     /// in a single pass over the attribute list.
-    #[inline]
     pub fn get_id(&self) -> Option<&str> {
         self.id_cache
             .get_or_init(|| {
@@ -110,7 +111,6 @@ impl ElementAttrs {
 
     /// Returns the element's parsed CSS class names from all unnamespaced
     /// `class` attributes, computing and caching the slice on first access.
-    #[inline]
     pub fn get_classes(&self) -> &[html5ever::LocalName] {
         self.classes_cache.get_or_init(|| {
             self.attrs
@@ -123,6 +123,12 @@ impl ElementAttrs {
                 })
                 .collect()
         })
+    }
+
+    /// Returns an iterator over `(QualName, AtomicTendril)` attribute pairs in insertion order.
+    #[inline(always)]
+    pub fn iter<'a>(&'a self) -> std::slice::Iter<'a, (html5ever::QualName, AtomicTendril)> {
+        self.attrs.iter()
     }
 }
 
@@ -176,4 +182,175 @@ pub enum NodeData {
     Element(Element),
     /// A `<?target data?>` processing instruction.
     ProcessingInstruction(ProcessingInstruction),
+}
+
+macro_rules! impl_nodedata_from_trait {
+    (
+        $($name:ident $from:ty)+
+    ) => {
+        $(
+            impl From<$from> for NodeData {
+                fn from(value: $from) -> Self {
+                    Self::$name(value)
+                }
+            }
+        )+
+    };
+}
+
+impl_nodedata_from_trait!(
+    Document Document
+    Doctype Doctype
+    Comment Comment
+    Text Text
+    Element Element
+    ProcessingInstruction ProcessingInstruction
+);
+
+#[cfg(test)]
+mod tests {
+    use super::ElementAttrs;
+
+    fn attr(
+        ns: html5ever::Namespace,
+        local: &str,
+        value: &str,
+    ) -> (html5ever::QualName, super::AtomicTendril) {
+        (
+            html5ever::QualName::new(None, ns, html5ever::LocalName::from(local)),
+            super::AtomicTendril::from(value),
+        )
+    }
+
+    #[test]
+    fn element_attrs_get_and_iter_preserve_order() {
+        let empty = ElementAttrs::new(std::iter::empty());
+        assert_eq!(empty.iter().count(), 0);
+        assert!(
+            empty
+                .get(&html5ever::QualName::new(
+                    None,
+                    html5ever::ns!(),
+                    html5ever::local_name!("id"),
+                ))
+                .is_none()
+        );
+
+        let attrs = ElementAttrs::new([
+            attr(html5ever::ns!(), "data-a", "1"),
+            attr(html5ever::ns!(), "data-b", "2"),
+            attr(html5ever::ns!(xml), "lang", "en"),
+            attr(html5ever::ns!(), "data-a", "duplicate"),
+            attr(html5ever::ns!(), "data-c", "4"),
+        ]);
+
+        assert_eq!(
+            attrs.get(&html5ever::QualName::new(
+                None,
+                html5ever::ns!(),
+                html5ever::LocalName::from("data-a"),
+            )),
+            Some("1")
+        );
+        assert_eq!(
+            attrs.get(&html5ever::QualName::new(
+                None,
+                html5ever::ns!(xml),
+                html5ever::local_name!("lang"),
+            )),
+            Some("en")
+        );
+        assert!(
+            attrs
+                .get(&html5ever::QualName::new(
+                    None,
+                    html5ever::ns!(),
+                    html5ever::local_name!("lang"),
+                ))
+                .is_none()
+        );
+
+        let collected: Vec<(&str, &str)> = attrs.iter().map(|(k, v)| (&*k.local, &**v)).collect();
+        assert_eq!(
+            collected,
+            vec![
+                ("data-a", "1"),
+                ("data-b", "2"),
+                ("lang", "en"),
+                ("data-a", "duplicate"),
+                ("data-c", "4")
+            ]
+        );
+    }
+
+    #[test]
+    fn element_attrs_get_id_prefers_unnamespaced_over_xml_id() {
+        let xml_only = ElementAttrs::new([attr(html5ever::ns!(xml), "id", "xml-only")]);
+        assert_eq!(xml_only.get_id(), Some("xml-only"));
+
+        let both = ElementAttrs::new([
+            attr(html5ever::ns!(xml), "id", "xml-first"),
+            attr(html5ever::ns!(), "id", "html-id"),
+        ]);
+        assert_eq!(both.get_id(), Some("html-id"));
+        assert_eq!(both.get_id(), Some("html-id"));
+
+        let other_ns = ElementAttrs::new([attr(html5ever::ns!(svg), "id", "ignored")]);
+        assert_eq!(other_ns.get_id(), None);
+    }
+
+    #[test]
+    fn element_attrs_get_classes_splits_ascii_whitespace_and_ignores_namespaced() {
+        let attrs = ElementAttrs::new([
+            attr(html5ever::ns!(), "class", "  alpha\tbeta\n"),
+            attr(html5ever::ns!(svg), "class", "ignored"),
+            attr(html5ever::ns!(), "class", "gamma   delta"),
+        ]);
+
+        let classes: Vec<&str> = attrs.get_classes().iter().map(|c| &**c).collect();
+        assert_eq!(classes, vec!["alpha", "beta", "gamma", "delta"]);
+
+        let no_classes = ElementAttrs::new([attr(html5ever::ns!(), "id", "x")]);
+        assert!(no_classes.get_classes().is_empty());
+    }
+
+    #[test]
+    fn element_attrs_replace_invalidates_caches() {
+        let mut attrs = ElementAttrs::new([
+            attr(html5ever::ns!(), "id", "old-id"),
+            attr(html5ever::ns!(), "class", "old-a old-b"),
+        ]);
+
+        assert_eq!(attrs.get_id(), Some("old-id"));
+        assert_eq!(attrs.get_classes().len(), 2);
+
+        attrs.replace([
+            attr(html5ever::ns!(xml), "id", "new-xml-id"),
+            attr(html5ever::ns!(), "class", "single"),
+        ]);
+
+        assert_eq!(attrs.get_id(), Some("new-xml-id"));
+        let classes: Vec<&str> = attrs.get_classes().iter().map(|c| &**c).collect();
+        assert_eq!(classes, vec!["single"]);
+
+        attrs.replace(std::iter::empty());
+        assert_eq!(attrs.get_id(), None);
+        assert!(attrs.get_classes().is_empty());
+    }
+
+    #[test]
+    fn element_attrs_partial_eq_ignores_caches() {
+        let cached = ElementAttrs::new([
+            attr(html5ever::ns!(), "id", "main"),
+            attr(html5ever::ns!(), "class", "btn primary"),
+        ]);
+        let uncached = cached.clone();
+
+        assert_eq!(cached.get_id(), Some("main"));
+        assert_eq!(cached.get_classes().len(), 2);
+        assert_eq!(cached, uncached);
+
+        let different = ElementAttrs::new([attr(html5ever::ns!(), "id", "other")]);
+        assert_ne!(cached, different);
+    }
 }
