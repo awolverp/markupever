@@ -128,7 +128,7 @@ impl Serializer<'_> {
         for edge in iter {
             match edge {
                 indextree::NodeEdge::End(id) => {
-                    if let Some(NodeData::Element(element)) = self.dom.get(id) {
+                    if let Some(NodeData::Element(element)) = self.dom.arena.get_data(id) {
                         // Suppress the break only for the element that just
                         // opened, so an empty tag stays on one line. A
                         // same-named descendant must not eat the outer close.
@@ -140,7 +140,7 @@ impl Serializer<'_> {
                         serializer.end_elem(element.name.clone())?;
                     }
                 }
-                indextree::NodeEdge::Start(id) => match self.dom.get(id) {
+                indextree::NodeEdge::Start(id) => match self.dom.arena.get_data(id) {
                     Some(NodeData::Comment(comment)) => {
                         serializer.write_comment(&comment.0)?;
                     }

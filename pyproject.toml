@@ -56,4 +56,4 @@ select = ["RUF022"]
 
 [tool.pytest]
 minversion = "9.0"
-testpaths = []
+testpaths = ["tests"]

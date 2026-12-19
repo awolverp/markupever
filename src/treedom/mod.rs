@@ -25,8 +25,11 @@ pub use parser::create_html_document_parser;
 pub use parser::create_html_fragment_parser;
 pub use parser::create_xml_document_parser;
 
+#[cfg(test)]
+mod tests;
+
 /// The markup language mode associated with a [`TreeDom`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, strum::EnumIs)]
 pub enum DocumentKind {
     /// Document kind has not been determined or was constructed manually.
     Unknown,
@@ -36,11 +39,17 @@ pub enum DocumentKind {
     Xml,
 }
 
+/// Shorthand for `indextree::Arena<NodeData>`
+pub type Arena = indextree::Arena<NodeData>;
+
+/// Shorthand for `indextree::Node<NodeData>`
+pub type Node = indextree::Node<NodeData>;
+
 /// An arena-backed DOM tree stored in an [`indextree::Arena`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TreeDom {
     /// Backing arena storing all nodes in the document tree.
-    arena: indextree::Arena<NodeData>,
+    arena: Arena,
     /// Identifier of the root node within `arena`.
     root: indextree::NodeId,
     /// Reference-counted active XML/HTML prefix-to-namespace bindings.
@@ -76,7 +85,7 @@ impl TreeDom {
         document_kind: DocumentKind,
         quirks_mode: html5ever::interface::QuirksMode,
     ) -> Self {
-        let mut arena = indextree::Arena::with_capacity(capacity);
+        let mut arena = Arena::with_capacity(capacity);
         let root = arena.new_node(root.into());
 
         Self { arena, root, namespaces, fragment_context, document_kind, quirks_mode }
@@ -94,6 +103,12 @@ impl TreeDom {
         &mut self.namespaces
     }
 
+    /// Returns the [`indextree::NodeId`] of the root node within the arena.
+    #[inline(always)]
+    pub fn root(&self) -> indextree::NodeId {
+        self.root
+    }
+
     /// Returns a reference to the [`NodeData`] for `id`, if present in the arena.
     ///
     /// Returns `None` if `id` is out of bounds, its generation stamp does not match,
@@ -102,7 +117,16 @@ impl TreeDom {
     pub fn get(&self, id: indextree::NodeId) -> Option<&NodeData> {
         self.arena.get_data(id)
     }
-}
 
-#[cfg(test)]
-mod tests;
+    /// Returns a shared reference to the DOM's [`Arena`].
+    #[inline(always)]
+    pub fn arena(&self) -> &Arena {
+        &self.arena
+    }
+
+    /// Returns a mutable reference to the DOM's [`Arena`].
+    #[inline(always)]
+    pub fn arena_mut(&mut self) -> &mut Arena {
+        &mut self.arena
+    }
+}

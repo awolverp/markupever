@@ -186,7 +186,7 @@ impl html5ever::interface::TreeSink for ParserSink {
 
     #[inline(always)]
     fn elem_name<'a>(&'a self, target: &'a Self::Handle) -> Self::ElemName<'a> {
-        cell::Ref::map(self.dom.borrow(), |dom| match dom.get(*target) {
+        cell::Ref::map(self.dom.borrow(), |dom| match dom.arena.get_data(*target) {
             Some(node::NodeData::Element(el)) => &el.name,
             _ => unreachable!("target is not an element"),
         })
@@ -194,7 +194,7 @@ impl html5ever::interface::TreeSink for ParserSink {
 
     #[inline(always)]
     fn get_template_contents(&self, target: &Self::Handle) -> Self::Handle {
-        match self.dom.borrow().get(*target) {
+        match self.dom.borrow().arena.get_data(*target) {
             Some(node::NodeData::Element(el)) if el.template => *target,
             _ => unreachable!("target is not a template element"),
         }
@@ -202,7 +202,7 @@ impl html5ever::interface::TreeSink for ParserSink {
 
     #[inline(always)]
     fn is_mathml_annotation_xml_integration_point(&self, target: &Self::Handle) -> bool {
-        match self.dom.borrow().get(*target) {
+        match self.dom.borrow().arena.get_data(*target) {
             Some(node::NodeData::Element(el)) => el.mathml_annotation_xml_integration_point,
             _ => unreachable!("target is not an element"),
         }
@@ -329,7 +329,7 @@ impl html5ever::interface::TreeSink for ParserSink {
     fn maybe_clone_an_option_into_selectedcontent(&self, option: &Self::Handle) {
         let mut dom = self.dom.borrow_mut();
 
-        let Some(node::NodeData::Element(opt_el)) = dom.get(*option) else {
+        let Some(node::NodeData::Element(opt_el)) = dom.arena.get_data(*option) else {
             return;
         };
 
@@ -339,7 +339,7 @@ impl html5ever::interface::TreeSink for ParserSink {
 
         let Some(select_id) = option.ancestors(&dom.arena).skip(1).find(|&id| {
             matches!(
-                dom.get(id),
+                dom.arena.get_data(id),
                 Some(node::NodeData::Element(el))
                     if is_html_tag(el, html5ever::local_name!("select"))
             )
@@ -424,7 +424,7 @@ fn find_selectedcontent(select_id: indextree::NodeId, dom: &TreeDom) -> Option<i
     let mut child_opt = select_id.first_child(&dom.arena);
 
     while let Some(child_id) = child_opt {
-        if let Some(node::NodeData::Element(el)) = dom.get(child_id) {
+        if let Some(node::NodeData::Element(el)) = dom.arena.get_data(child_id) {
             if is_html_tag(el, html5ever::local_name!("selectedcontent")) {
                 return Some(child_id);
             }
