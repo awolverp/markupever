@@ -26,11 +26,10 @@ pub struct PyBaseNode(NodeState);
 #[derive(Clone)]
 pub struct PyDocument;
 
-/// The Comment interface represents textual notations within markup; although it is generally not
-/// visually shown, such comments are available to be read in the source view.
+/// A document type declaration (e.g., `<!DOCTYPE html>`).
 ///
-/// Comments are represented in HTML and XML as content between <!-- and -->. In XML,
-/// like inside SVG or MathML markup, the character sequence -- cannot be used within a comment.
+/// Appears as the preamble at the top of an HTML document to prevent browsers
+/// from entering "quirks mode" and ensure standards-compliant rendering.
 #[pyo3::pyclass(name = "Doctype", module = "markupever.dom", immutable_type, frozen, extends=PyBaseNode)]
 #[derive(Clone)]
 pub struct PyDoctype;
