@@ -1,5 +1,7 @@
 import typing
 
+from typing_extensions import deprecated
+
 __all__ = [
     "BaseNode",
     "Comment",
@@ -15,63 +17,143 @@ _DocumentKind: typing.TypeAlias = typing.Literal["unknown", "html", "xml"]
 _QuirksMode: typing.TypeAlias = typing.Literal["full", "limited", "off"]
 
 class BaseNode:
-    """Base class for DOM nodes, providing core tree navigation, manipulation, and serialization methods.
+    """Base class for DOM nodes, providing tree navigation and serialization methods.
 
-    This class serves as the fundamental building block for DOM node interactions, offering methods to:
-    - Navigate the document tree (parent, siblings, children)
-    - Attach and detach nodes
-    - Select nodes using CSS selectors
-    - Extract text content
-    - Serialize nodes to string or bytes
+    Offers shared operations for traversing parent, sibling, and child relationships,
+    inspecting owning DOM metadata, and serializing subtrees.
     """
+
+    @property
+    @deprecated("Use `treedom` property instead.")
+    def tree(self) -> TreeDom:
+        """Owning `TreeDom` instance for this node.
+
+        Note:
+            Deprecated. Use the `treedom` property instead.
+        """
+
+    @property
+    def treedom(self) -> TreeDom:
+        """Owning `TreeDom` instance for this node."""
+
+    @property
+    def parent(self) -> BaseNode | None:
+        """Parent node, or `None` if this node has no parent."""
+
+    @property
+    def prev_sibling(self) -> BaseNode | None:
+        """Previous sibling node, or `None` if this node is the first child."""
+
+    @property
+    def next_sibling(self) -> BaseNode | None:
+        """Next sibling node, or `None` if this node is the last child."""
+
+    @property
+    def first_child(self) -> BaseNode | None:
+        """First child node, or `None` if this node has no children."""
+
+    @property
+    def last_child(self) -> BaseNode | None:
+        """Last child node, or `None` if this node has no children."""
+
+    @property
+    def has_children(self) -> bool:
+        """Whether this node has at least one child node."""
+
+    @property
+    def has_siblings(self) -> bool:
+        """Whether this node has at least one previous or next sibling."""
+
+    def serialize_bytes(
+        self,
+        indent: int = ...,
+        *,
+        include_self: bool = ...,
+        document_kind: _DocumentKind | None = ...,
+    ) -> bytes:
+        """Serializes this node and its subtree to UTF-8 bytes.
+
+        Args:
+            indent: Spaces per indentation level for pretty-printing (`0` disables
+                pretty-printing).
+            include_self: Whether to serialize this node itself (`True`) or only
+                its children (`False`).
+            document_kind: Output dialect (`"html"`, `"xml"`, or `"unknown"`).
+                When `None`, defaults to the owning DOM's `document_kind`.
+
+        Returns:
+            Serialized markup encoded as UTF-8 `bytes`.
+
+        Raises:
+            ValueError: If `document_kind` is not a recognized dialect name.
+            TypeError: If `document_kind` is neither a `str` nor `None`.
+        """
+
+    def serialize(
+        self,
+        indent: int = ...,
+        *,
+        include_self: bool = ...,
+        document_kind: _DocumentKind | None = ...,
+    ) -> str:
+        """Serializes this node and its subtree to a string.
+
+        Args:
+            indent: Spaces per indentation level for pretty-printing (`0` disables
+                pretty-printing).
+            include_self: Whether to serialize this node itself (`True`) or only
+                its children (`False`).
+            document_kind: Output dialect (`"html"`, `"xml"`, or `"unknown"`).
+                When `None`, defaults to the owning DOM's `document_kind`.
+
+        Returns:
+            Serialized markup string.
+
+        Raises:
+            ValueError: If `document_kind` is not a recognized dialect name.
+            TypeError: If `document_kind` is neither a `str` nor `None`.
+        """
+
+    def __eq__(self, other: object) -> bool:
+        """Returns whether this node equals `other` by owning DOM, node type, and value."""
+
+    def __ne__(self, other: object) -> bool:
+        """Returns whether this node differs from `other`."""
 
 @typing.final
 class Document(BaseNode):
-    """The root node of an HTML or XML document tree."""
+    """Root document node of an HTML or XML DOM tree."""
 
 @typing.final
 class Doctype(BaseNode):
-    """A document type declaration (e.g., `<!DOCTYPE html>`).
+    """Document type declaration node (for example, `<!DOCTYPE html>`).
 
-    Appears as the preamble at the top of an HTML document to prevent browsers
-    from entering "quirks mode" and ensure standards-compliant rendering.
+    Appears at the top of an HTML document to control standards vs. quirks mode
+    during parsing.
     """
 
 @typing.final
 class Comment(BaseNode):
-    """A textual comment node within markup (`<!-- ... -->`).
-
-    Comments are not visually rendered, though they remain accessible in the DOM
-    and source view. In XML contexts (such as SVG or MathML), the character
-    sequence `--` is not permitted inside a comment.
-    """
+    """Textual comment node within markup (`<!-- ... -->`)."""
 
 @typing.final
 class Text(BaseNode):
-    """A character data (text) node within a document."""
+    """Character data (text) node within a document."""
 
 @typing.final
 class Element(BaseNode):
-    """An HTML, XML, SVG, or MathML element node."""
+    """HTML, XML, SVG, or MathML element node."""
 
 @typing.final
 class ProcessingInstruction(BaseNode):
-    """A processing instruction node (`<?target data?>`).
-
-    Embeds an application-specific instruction that is ignored by applications
-    that do not recognize the target.
-    """
+    """Processing instruction node (`<?target data?>`)."""
 
 @typing.final
 class TreeDom:
-    """A tree structure specialized for HTML and XML documents, utilizing Rust's `Vec` type as its backend.
+    """Arena-backed DOM tree for HTML and XML documents.
 
-    For more information about how `TreeDom` manages nodes and memory usage, read about
-    `indextree` crate in Rust:
-
-    > It's a tree implemented as a table of rows with integer foreign keys (parent, first child,
-    next sibling), wrapped in a safe API, so you get O(1) structural edits and cache-friendly storage
-    without pointer ownership problems.
+    Stores all nodes in a contiguous arena (`indextree`) with integer node
+    identifiers for cache-friendly traversal and O(1) structural edits.
     """
 
     def __new__(
@@ -82,16 +164,32 @@ class TreeDom:
         document_kind: _DocumentKind = ...,
         quirks_mode: _QuirksMode = ...,
     ) -> TreeDom:
-        """Allocates and creates a new `TreeDom` instance."""
+        """Creates an empty `TreeDom` initialized with a single `Document` root node.
+
+        Args:
+            capacity: Minimum node capacity to pre-allocate in the arena.
+            namespaces: Initial `(prefix, namespace_uri)` bindings to register.
+            document_kind: Document dialect (`"html"`, `"xml"`, or `"unknown"`).
+            quirks_mode: HTML quirks mode (`"full"`, `"limited"`, or `"off"`).
+
+        Returns:
+            Newly allocated `TreeDom` instance.
+
+        Raises:
+            ValueError: If `document_kind` or `quirks_mode` is not a valid option.
+            TypeError: If an enum option is not a `str`.
+        """
 
     def namespaces(self) -> list[tuple[str, str]]:
-        """
-        Returns a `list[tuple[str, str]]` of namespace prefixes and their
-        corresponding namespace URIs defined in the DOM.
+        """Returns all active namespace prefix-to-URI bindings in the DOM.
+
+        Returns:
+            List of `(prefix, namespace_uri)` pairs registered on this DOM.
         """
 
+    @property
     def root(self) -> Document:
-        """Returns the root node. Always is `Document` node."""
+        """Root `Document` node of this DOM tree."""
 
     def serialize_bytes(
         self,
@@ -100,7 +198,23 @@ class TreeDom:
         include_self: bool = ...,
         document_kind: _DocumentKind | None = ...,
     ) -> bytes:
-        """Serialize the root node and its subtree to bytes."""
+        """Serializes the root node and its subtree to UTF-8 bytes.
+
+        Args:
+            indent: Spaces per indentation level for pretty-printing (`0` disables
+                pretty-printing).
+            include_self: Whether to include the root node itself (`True`) or
+                only its children (`False`).
+            document_kind: Output dialect (`"html"`, `"xml"`, or `"unknown"`).
+                When `None`, defaults to this DOM's `document_kind`.
+
+        Returns:
+            Serialized markup encoded as UTF-8 `bytes`.
+
+        Raises:
+            ValueError: If `document_kind` is not a recognized dialect name.
+            TypeError: If `document_kind` is neither a `str` nor `None`.
+        """
 
     def serialize(
         self,
@@ -109,6 +223,29 @@ class TreeDom:
         include_self: bool = ...,
         document_kind: _DocumentKind | None = ...,
     ) -> str:
-        """Serialize the root node and its subtree to string."""
+        """Serializes the root node and its subtree to a string.
 
-    def __repr__(self) -> str: ...
+        Args:
+            indent: Spaces per indentation level for pretty-printing (`0` disables
+                pretty-printing).
+            include_self: Whether to include the root node itself (`True`) or
+                only its children (`False`).
+            document_kind: Output dialect (`"html"`, `"xml"`, or `"unknown"`).
+                When `None`, defaults to this DOM's `document_kind`.
+
+        Returns:
+            Serialized markup string.
+
+        Raises:
+            ValueError: If `document_kind` is not a recognized dialect name.
+            TypeError: If `document_kind` is neither a `str` nor `None`.
+        """
+
+    def __eq__(self, other: object) -> bool:
+        """Returns whether this `TreeDom` equals `other` in arena contents and metadata."""
+
+    def __ne__(self, other: object) -> bool:
+        """Returns whether this `TreeDom` differs from `other`."""
+
+    def __repr__(self) -> str:
+        """Returns a developer-facing string representation of this `TreeDom`."""

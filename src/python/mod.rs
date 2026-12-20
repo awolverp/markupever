@@ -1,6 +1,9 @@
+//! Python extension bindings for `markupever` implemented directly in Rust via PyO3.
+
 mod dom;
 mod from_pyobject;
 
+/// Native `markupever.dom` submodule exposing `TreeDom`, `BaseNode`, and DOM node subclasses.
 #[pyo3::pymodule(name = "dom", gil_used = false)]
 pub mod dom_module {
     #[pymodule_export]

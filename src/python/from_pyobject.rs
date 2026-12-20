@@ -1,6 +1,11 @@
+//! Custom PyO3 [`FromPyObject`] extractors.
+
 use crate::internal::pyutils;
 
-/// Tries to convert `str` into `T` using [`std::str::FromStr`].
+/// Extracts a Python `str` (including `str` subclasses such as `StrEnum`) and parses it via [`std::str::FromStr`].
+///
+/// Raises `TypeError` when the Python object is not an instance of `str`, and `ValueError`
+/// when `T::from_str` fails.
 #[repr(transparent)]
 pub struct IntoFromStr<T: std::str::FromStr>(pub T);
 

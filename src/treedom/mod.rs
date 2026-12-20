@@ -150,15 +150,6 @@ impl TreeDom {
         self.root
     }
 
-    /// Returns a reference to the [`NodeData`] for `id`, if present in the arena.
-    ///
-    /// Returns `None` if `id` is out of bounds, its generation stamp does not match,
-    /// or the node has been removed.
-    #[inline(always)]
-    pub fn get(&self, id: indextree::NodeId) -> Option<&NodeData> {
-        self.arena.get_data(id)
-    }
-
     /// Returns a shared reference to the DOM's [`Arena`].
     #[inline(always)]
     pub fn arena(&self) -> &Arena {

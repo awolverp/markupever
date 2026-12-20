@@ -493,7 +493,7 @@ mod htmlparser {
         assert_eq!(dom.document_kind, DocumentKind::Html);
         assert_eq!(dom.quirks_mode, QuirksMode::Off);
         assert!(dom.fragment_context.is_none());
-        assert_eq!(dom.get(dom.root), Some(&NodeData::Document(Document)));
+        assert_eq!(dom.arena().get_data(dom.root), Some(&NodeData::Document(Document)));
         assert_eq!(
             dom.namespaces().get(&html5ever::Prefix::from("")).unwrap().collect::<Vec<_>>(),
             vec![&html5ever::ns!(html)]
@@ -501,28 +501,45 @@ mod htmlparser {
 
         let root_children: Vec<_> = dom.root.children(&dom.arena).collect();
         assert_eq!(root_children.len(), 2);
-        assert!(dom.get(root_children[0]).unwrap().is_doctype());
+        assert!(dom.arena().get_data(root_children[0]).unwrap().is_doctype());
 
         let html = root_children[1];
-        assert_eq!(&*dom.get(html).unwrap().try_as_element_ref().unwrap().name.local, "html");
+        assert_eq!(
+            &*dom.arena().get_data(html).unwrap().try_as_element_ref().unwrap().name.local,
+            "html"
+        );
 
         let html_children: Vec<_> = html.children(&dom.arena).collect();
         assert_eq!(html_children.len(), 2);
         assert_eq!(
-            &*dom.get(html_children[0]).unwrap().try_as_element_ref().unwrap().name.local,
+            &*dom
+                .arena()
+                .get_data(html_children[0])
+                .unwrap()
+                .try_as_element_ref()
+                .unwrap()
+                .name
+                .local,
             "head"
         );
         assert_eq!(
-            &*dom.get(html_children[1]).unwrap().try_as_element_ref().unwrap().name.local,
+            &*dom
+                .arena()
+                .get_data(html_children[1])
+                .unwrap()
+                .try_as_element_ref()
+                .unwrap()
+                .name
+                .local,
             "body"
         );
 
         let template_id = html_children[1].first_child(&dom.arena).unwrap();
-        let template_el = dom.get(template_id).unwrap().try_as_element_ref().unwrap();
+        let template_el = dom.arena().get_data(template_id).unwrap().try_as_element_ref().unwrap();
         assert!(template_el.template);
         assert_eq!(&*template_el.name.local, "template");
         let template_text = template_id.first_child(&dom.arena).unwrap();
-        assert_eq!(dom.get(template_text), Some(&NodeData::Text(Text("TEST".into()))));
+        assert_eq!(dom.arena().get_data(template_text), Some(&NodeData::Text(Text("TEST".into()))));
     }
 
     #[test]
@@ -559,7 +576,10 @@ mod htmlparser {
         let html = dom.root.first_child(&dom.arena).unwrap();
         let body = html.last_child(&dom.arena).unwrap();
         let comment = body.last_child(&dom.arena).unwrap();
-        assert_eq!(dom.get(comment), Some(&NodeData::Comment(Comment(" note ".into()))));
+        assert_eq!(
+            dom.arena().get_data(comment),
+            Some(&NodeData::Comment(Comment(" note ".into())))
+        );
 
         let limited = create_html_document_parser(8, Default::default(), Default::default())
             .one("<!DOCTYPE HTML PUBLIC \"-//W3C//DTD HTML 4.01 Transitional//EN\" \"http://www.w3.org/TR/html4/loose.dtd\"><html></html>")
@@ -577,7 +597,8 @@ mod htmlparser {
         let html = dom.root.last_child(&dom.arena).unwrap();
         let body = html.last_child(&dom.arena).unwrap();
         let attrs: Vec<(&str, &str)> = dom
-            .get(body)
+            .arena()
+            .get_data(body)
             .unwrap()
             .try_as_element_ref()
             .unwrap()
@@ -605,11 +626,17 @@ mod htmlparser {
         assert_eq!(children.len(), 1);
 
         let tr = children[0];
-        assert_eq!(&*dom.get(tr).unwrap().try_as_element_ref().unwrap().name.local, "tr");
+        assert_eq!(
+            &*dom.arena().get_data(tr).unwrap().try_as_element_ref().unwrap().name.local,
+            "tr"
+        );
 
         let td = tr.first_child(&dom.arena).unwrap();
 
-        assert_eq!(&*dom.get(td).unwrap().try_as_element_ref().unwrap().name.local, "td");
+        assert_eq!(
+            &*dom.arena().get_data(td).unwrap().try_as_element_ref().unwrap().name.local,
+            "td"
+        );
         // Only Document + tr + td + "x" remain live (`<html>` and `tbody` context were freed).
         assert_eq!(dom.arena.live_count(), 4);
 
@@ -622,7 +649,7 @@ mod htmlparser {
                 .into_dom();
 
         let path = svg_dom.root.first_child(&svg_dom.arena).unwrap();
-        let name = &svg_dom.get(path).unwrap().try_as_element_ref().unwrap().name;
+        let name = &svg_dom.arena().get_data(path).unwrap().try_as_element_ref().unwrap().name;
         assert_eq!(name.ns, html5ever::ns!(svg));
         assert_eq!(&*name.local, "path");
         assert_eq!(svg_dom.arena.live_count(), 2);
@@ -639,7 +666,10 @@ mod htmlparser {
                 .into_dom();
 
         let td = tmpl_dom.root.first_child(&tmpl_dom.arena).unwrap();
-        assert_eq!(&*tmpl_dom.get(td).unwrap().try_as_element_ref().unwrap().name.local, "td");
+        assert_eq!(
+            &*tmpl_dom.arena().get_data(td).unwrap().try_as_element_ref().unwrap().name.local,
+            "td"
+        );
     }
 
     #[test]
@@ -654,7 +684,10 @@ mod htmlparser {
         let div = body.first_child(&dom.arena).unwrap();
         let div_children: Vec<_> = div.children(&dom.arena).collect();
         assert_eq!(div_children.len(), 1);
-        assert_eq!(dom.get(div_children[0]), Some(&NodeData::Text(Text("hello world".into()))));
+        assert_eq!(
+            dom.arena().get_data(div_children[0]),
+            Some(&NodeData::Text(Text("hello world".into())))
+        );
 
         // Foster parenting inside `<table>` hits `append_based_on_parent_node` + `append_before_sibling`.
         let first_foster = create_html_document_parser(16, Default::default(), Default::default())
@@ -670,11 +703,18 @@ mod htmlparser {
 
         let first_children: Vec<_> = first_body.children(&first_foster.arena).collect();
         assert_eq!(
-            first_foster.get(first_children[0]),
+            first_foster.arena().get_data(first_children[0]),
             Some(&NodeData::Text(Text("first".into())))
         );
         assert_eq!(
-            &*first_foster.get(first_children[1]).unwrap().try_as_element_ref().unwrap().name.local,
+            &*first_foster
+                .arena()
+                .get_data(first_children[1])
+                .unwrap()
+                .try_as_element_ref()
+                .unwrap()
+                .name
+                .local,
             "table"
         );
 
@@ -691,10 +731,23 @@ mod htmlparser {
             .unwrap();
 
         let children: Vec<_> = body.children(&foster_dom.arena).collect();
-        assert_eq!(foster_dom.get(children[0]), Some(&NodeData::Comment(Comment("c".into()))));
-        assert_eq!(foster_dom.get(children[1]), Some(&NodeData::Text(Text("foobar".into()))));
         assert_eq!(
-            &*foster_dom.get(children[2]).unwrap().try_as_element_ref().unwrap().name.local,
+            foster_dom.arena().get_data(children[0]),
+            Some(&NodeData::Comment(Comment("c".into())))
+        );
+        assert_eq!(
+            foster_dom.arena().get_data(children[1]),
+            Some(&NodeData::Text(Text("foobar".into())))
+        );
+        assert_eq!(
+            &*foster_dom
+                .arena()
+                .get_data(children[2])
+                .unwrap()
+                .try_as_element_ref()
+                .unwrap()
+                .name
+                .local,
             "table"
         );
     }
@@ -722,7 +775,8 @@ mod htmlparser {
 
         assert!(
             html_enc
-                .get(annotation)
+                .arena()
+                .get_data(annotation)
                 .unwrap()
                 .try_as_element_ref()
                 .unwrap()
@@ -731,10 +785,13 @@ mod htmlparser {
 
         let div = annotation.first_child(&html_enc.arena).unwrap();
         assert_eq!(
-            html_enc.get(div).unwrap().try_as_element_ref().unwrap().name.ns,
+            html_enc.arena().get_data(div).unwrap().try_as_element_ref().unwrap().name.ns,
             html5ever::ns!(html)
         );
-        assert_eq!(&*html_enc.get(div).unwrap().try_as_element_ref().unwrap().name.local, "div");
+        assert_eq!(
+            &*html_enc.arena().get_data(div).unwrap().try_as_element_ref().unwrap().name.local,
+            "div"
+        );
 
         let plain_enc = create_html_document_parser(16, Default::default(), Default::default())
             .one(
@@ -754,7 +811,8 @@ mod htmlparser {
 
         assert!(
             !plain_enc
-                .get(annotation)
+                .arena()
+                .get_data(annotation)
                 .unwrap()
                 .try_as_element_ref()
                 .unwrap()
@@ -763,7 +821,7 @@ mod htmlparser {
 
         let mi = annotation.first_child(&plain_enc.arena).unwrap();
         assert_eq!(
-            plain_enc.get(mi).unwrap().try_as_element_ref().unwrap().name.ns,
+            plain_enc.arena().get_data(mi).unwrap().try_as_element_ref().unwrap().name.ns,
             html5ever::ns!(mathml)
         );
     }
@@ -780,7 +838,7 @@ mod htmlparser {
         let button = select.first_child(&dom.arena).unwrap().next_sibling(&dom.arena).unwrap();
         let selectedcontent = button.first_child(&dom.arena).unwrap();
         let cloned = selectedcontent.first_child(&dom.arena).unwrap();
-        assert_eq!(dom.get(cloned), Some(&NodeData::Text(Text("First".into()))));
+        assert_eq!(dom.arena().get_data(cloned), Some(&NodeData::Text(Text("First".into()))));
         assert_eq!(selectedcontent.children(&dom.arena).count(), 1);
 
         // An explicit `selected` option replaces the previously cloned content, including nested elements.
@@ -806,9 +864,12 @@ mod htmlparser {
         assert_eq!(selectedcontent.children(&selected_dom.arena).count(), 1);
 
         let b = selectedcontent.first_child(&selected_dom.arena).unwrap();
-        assert_eq!(&*selected_dom.get(b).unwrap().try_as_element_ref().unwrap().name.local, "b");
         assert_eq!(
-            selected_dom.get(b.first_child(&selected_dom.arena).unwrap()),
+            &*selected_dom.arena().get_data(b).unwrap().try_as_element_ref().unwrap().name.local,
+            "b"
+        );
+        assert_eq!(
+            selected_dom.arena().get_data(b.first_child(&selected_dom.arena).unwrap()),
             Some(&NodeData::Text(Text("Chosen".into())))
         );
 
@@ -921,7 +982,7 @@ mod htmlparser {
             vec![&html5ever::ns!(svg)]
         );
         assert_eq!(
-            dom.get(pi),
+            dom.arena().get_data(pi),
             Some(&NodeData::ProcessingInstruction(ProcessingInstruction {
                 target: "target".into(),
                 data: "payload".into(),
@@ -929,13 +990,29 @@ mod htmlparser {
         );
         let tmpl_children: Vec<_> = tmpl.children(&dom.arena).collect();
         assert_eq!(tmpl_children.len(), 4);
-        assert_eq!(dom.get(tmpl_children[0]), Some(&NodeData::Text(Text("tail".into()))));
         assert_eq!(
-            &*dom.get(tmpl_children[1]).unwrap().try_as_element_ref().unwrap().name.local,
+            dom.arena().get_data(tmpl_children[0]),
+            Some(&NodeData::Text(Text("tail".into())))
+        );
+        assert_eq!(
+            &*dom
+                .arena()
+                .get_data(tmpl_children[1])
+                .unwrap()
+                .try_as_element_ref()
+                .unwrap()
+                .name
+                .local,
             "span"
         );
-        assert_eq!(dom.get(tmpl_children[2]), Some(&NodeData::Text(Text("mid".into()))));
-        assert_eq!(dom.get(tmpl_children[3]), Some(&NodeData::Comment(Comment("c".into()))));
+        assert_eq!(
+            dom.arena().get_data(tmpl_children[2]),
+            Some(&NodeData::Text(Text("mid".into())))
+        );
+        assert_eq!(
+            dom.arena().get_data(tmpl_children[3]),
+            Some(&NodeData::Comment(Comment("c".into())))
+        );
     }
 }
 
@@ -977,25 +1054,25 @@ mod xmlparser {
         assert_eq!(dom.document_kind, DocumentKind::Xml);
         assert_eq!(dom.quirks_mode, QuirksMode::Off);
         assert!(dom.fragment_context.is_none());
-        assert_eq!(dom.get(dom.root), Some(&NodeData::Document(Document)));
+        assert_eq!(dom.arena().get_data(dom.root), Some(&NodeData::Document(Document)));
 
         let root_children: Vec<_> = dom.root.children(&dom.arena).collect();
         assert_eq!(root_children.len(), 3);
         assert_eq!(
-            dom.get(root_children[0]),
+            dom.arena().get_data(root_children[0]),
             Some(&NodeData::ProcessingInstruction(ProcessingInstruction {
                 target: "xml".into(),
                 data: "version=\"1.0\" encoding=\"UTF-8\"".into(),
             }))
         );
 
-        let doctype = dom.get(root_children[1]).unwrap().try_as_doctype_ref().unwrap();
+        let doctype = dom.arena().get_data(root_children[1]).unwrap().try_as_doctype_ref().unwrap();
         assert_eq!(&*doctype.name, "suite");
         assert_eq!(&*doctype.public_id, "");
         assert_eq!(&*doctype.system_id, "http://testng.org/testng-1.0.dtd");
 
         let suite = root_children[2];
-        let suite_el = dom.get(suite).unwrap().try_as_element_ref().unwrap();
+        let suite_el = dom.arena().get_data(suite).unwrap().try_as_element_ref().unwrap();
         assert_eq!(&*suite_el.name.local, "suite");
         assert_eq!(
             suite_el.attrs.get(&html5ever::QualName::new(
@@ -1007,17 +1084,34 @@ mod xmlparser {
         );
 
         let test = suite.first_child(&dom.arena).unwrap();
-        assert_eq!(&*dom.get(test).unwrap().try_as_element_ref().unwrap().name.local, "test");
+        assert_eq!(
+            &*dom.arena().get_data(test).unwrap().try_as_element_ref().unwrap().name.local,
+            "test"
+        );
 
         let classes = test.first_child(&dom.arena).unwrap();
         let class_nodes: Vec<_> = classes.children(&dom.arena).collect();
         assert_eq!(class_nodes.len(), 2);
         assert_eq!(
-            &*dom.get(class_nodes[0]).unwrap().try_as_element_ref().unwrap().name.local,
+            &*dom
+                .arena()
+                .get_data(class_nodes[0])
+                .unwrap()
+                .try_as_element_ref()
+                .unwrap()
+                .name
+                .local,
             "class"
         );
         assert_eq!(
-            &*dom.get(class_nodes[1]).unwrap().try_as_element_ref().unwrap().name.local,
+            &*dom
+                .arena()
+                .get_data(class_nodes[1])
+                .unwrap()
+                .try_as_element_ref()
+                .unwrap()
+                .name
+                .local,
             "class"
         );
     }
@@ -1042,12 +1136,12 @@ mod xmlparser {
         );
 
         let root = dom.root.first_child(&dom.arena).unwrap();
-        let root_el = dom.get(root).unwrap().try_as_element_ref().unwrap();
+        let root_el = dom.arena().get_data(root).unwrap().try_as_element_ref().unwrap();
         assert_eq!(&*root_el.name.ns, "urn:example:default");
         assert_eq!(&*root_el.name.local, "root");
 
         let svg = root.first_child(&dom.arena).unwrap();
-        let svg_el = dom.get(svg).unwrap().try_as_element_ref().unwrap();
+        let svg_el = dom.arena().get_data(svg).unwrap().try_as_element_ref().unwrap();
         assert_eq!(svg_el.name.prefix.as_deref(), Some("svg"));
         assert_eq!(svg_el.name.ns, html5ever::ns!(svg));
         assert_eq!(&*svg_el.name.local, "svg");
@@ -1061,13 +1155,13 @@ mod xmlparser {
         );
 
         let path = svg.first_child(&dom.arena).unwrap();
-        let path_el = dom.get(path).unwrap().try_as_element_ref().unwrap();
+        let path_el = dom.arena().get_data(path).unwrap().try_as_element_ref().unwrap();
         assert_eq!(path_el.name.prefix.as_deref(), Some("svg"));
         assert_eq!(path_el.name.ns, html5ever::ns!(svg));
         assert_eq!(&*path_el.name.local, "path");
 
         let item = svg.next_sibling(&dom.arena).unwrap();
-        let item_el = dom.get(item).unwrap().try_as_element_ref().unwrap();
+        let item_el = dom.arena().get_data(item).unwrap().try_as_element_ref().unwrap();
         assert_eq!(&*item_el.name.ns, "urn:example:default");
         assert_eq!(&*item_el.name.local, "item");
     }
@@ -1084,15 +1178,21 @@ mod xmlparser {
         let doc = dom.root.first_child(&dom.arena).unwrap();
         let children: Vec<_> = doc.children(&dom.arena).collect();
         assert_eq!(children.len(), 3);
-        assert_eq!(dom.get(children[0]), Some(&NodeData::Comment(Comment(" note ".into()))));
         assert_eq!(
-            dom.get(children[1]),
+            dom.arena().get_data(children[0]),
+            Some(&NodeData::Comment(Comment(" note ".into())))
+        );
+        assert_eq!(
+            dom.arena().get_data(children[1]),
             Some(&NodeData::ProcessingInstruction(ProcessingInstruction {
                 target: "custom".into(),
                 data: "do=\"it\"".into(),
             }))
         );
-        assert_eq!(dom.get(children[2]), Some(&NodeData::Text(Text("S&<raw>".into()))));
+        assert_eq!(
+            dom.arena().get_data(children[2]),
+            Some(&NodeData::Text(Text("S&<raw>".into())))
+        );
     }
 
     #[test]
@@ -1108,6 +1208,9 @@ mod xmlparser {
         assert_eq!(dom.document_kind, DocumentKind::Xml);
 
         let root = dom.root.first_child(&dom.arena).unwrap();
-        assert_eq!(&*dom.get(root).unwrap().try_as_element_ref().unwrap().name.local, "root");
+        assert_eq!(
+            &*dom.arena().get_data(root).unwrap().try_as_element_ref().unwrap().name.local,
+            "root"
+        );
     }
 }

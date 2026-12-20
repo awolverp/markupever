@@ -1,11 +1,12 @@
+//! Shared node handle state, equality logic, and PyO3 conversion helpers.
+
 use crate::internal::lock;
 use crate::treedom;
 
-// TODO: remove `#[allow(dead_code)]`s
-
-/// The kind a node. It helps us in hot paths to know node type without locking and checking
-/// `treedom`.
-#[allow(dead_code)]
+/// Discriminant for the concrete DOM node variant referenced by [`NodeState`].
+///
+/// Caching this tag alongside the node ID allows type dispatch and checks without
+/// locking the owning [`treedom::TreeDom`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, strum::EnumIs)]
 pub enum NodeType {
     /// The root document node.
@@ -22,18 +23,54 @@ pub enum NodeType {
     ProcessingInstruction,
 }
 
-#[derive(Clone)]
+/// Thread-safe handle referencing a node in a [`treedom::TreeDom`] arena.
+#[derive(Debug, Clone)]
 pub struct NodeState {
     pub(super) treedom: lock::ArcMutex<treedom::TreeDom>,
     pub(super) node_id: indextree::NodeId,
     pub(super) node_type: NodeType,
 }
 
+impl NodeType {
+    /// Maps a [`treedom::NodeData`] value to its corresponding [`NodeType`].
+    #[inline(always)]
+    pub fn new(data: &treedom::NodeData) -> Self {
+        match data {
+            treedom::NodeData::Document(..) => NodeType::Document,
+            treedom::NodeData::Doctype(..) => NodeType::Doctype,
+            treedom::NodeData::Comment(..) => NodeType::Comment,
+            treedom::NodeData::Text(..) => NodeType::Text,
+            treedom::NodeData::Element(..) => NodeType::Element,
+            treedom::NodeData::ProcessingInstruction(..) => NodeType::ProcessingInstruction,
+        }
+    }
+}
+
+macro_rules! forward_connection {
+    ($(
+        #[$meta:meta]
+        $from:ident => $to:ident,
+    )+) => {
+        $(
+            #[$meta]
+            pub fn $from(&self) -> Option<Self> {
+                let id = {
+                    let dom = self.treedom.lock();
+                    self.node_id.$to(dom.arena())
+                };
+                id.and_then(|x| Self::new(self.treedom.clone(), x))
+            }
+        )+
+    };
+}
+
 impl NodeState {
-    /// Creates a new [`NodeState`] without checking the node type and avaibility.
+    /// Creates a new [`NodeState`] without checking node liveness or type.
     ///
     /// # Safety
-    /// Node should be not freed, and `node_type` must match the real node data type.
+    ///
+    /// `node_id` must refer to a live node in `treedom`, and `node_type` must
+    /// match the actual [`treedom::NodeData`] variant stored at `node_id`.
     #[inline(always)]
     pub unsafe fn new_unchecked(
         treedom: lock::ArcMutex<treedom::TreeDom>,
@@ -43,34 +80,53 @@ impl NodeState {
         Self { treedom, node_id, node_type }
     }
 
-    /// Creates a new [`NodeState`] with locking `treedom` to finding the node type,
-    /// also checks the `node_id` correctness.
-    #[allow(dead_code)]
+    /// Creates a new [`NodeState`] by locking `treedom` to verify `node_id` liveness
+    /// and resolve its [`NodeType`].
     pub fn new(
         treedom: lock::ArcMutex<treedom::TreeDom>,
         node_id: indextree::NodeId,
     ) -> Option<Self> {
         let node_type: NodeType = {
             let lock = treedom.lock();
-
-            match lock.get(node_id) {
-                Some(treedom::NodeData::Document(..)) => NodeType::Document,
-                Some(treedom::NodeData::Doctype(..)) => NodeType::Doctype,
-                Some(treedom::NodeData::Comment(..)) => NodeType::Comment,
-                Some(treedom::NodeData::Text(..)) => NodeType::Text,
-                Some(treedom::NodeData::Element(..)) => NodeType::Element,
-                Some(treedom::NodeData::ProcessingInstruction(..)) => {
-                    NodeType::ProcessingInstruction
-                }
-                None => return None,
-            }
+            NodeType::new(lock.arena().get_data(node_id)?)
         };
 
         Some(unsafe { Self::new_unchecked(treedom, node_id, node_type) })
     }
 
-    /// Serializes the node into bytes, using `document_kind` or falling back to the DOM's own
-    /// [`treedom::DocumentKind`] when `None`.
+    forward_connection!(
+        /// Returns the parent node, or `None` if this node has no parent.
+        parent => parent,
+        /// Returns the preceding sibling node, or `None` if this node has none.
+        prev_sibling => previous_sibling,
+        /// Returns the following sibling node, or `None` if this node has none.
+        next_sibling => next_sibling,
+        /// Returns the first child node, or `None` if this node has no children.
+        first_child => first_child,
+        /// Returns the last child node, or `None` if this node has no children.
+        last_child => last_child,
+    );
+
+    /// Returns `true` if this node has at least one child node.
+    #[inline]
+    pub fn has_children(&self) -> bool {
+        let dom = self.treedom.lock();
+        self.node_id.first_child(dom.arena()).is_some()
+    }
+
+    /// Returns `true` if this node has at least one previous or next sibling.
+    #[inline]
+    pub fn has_siblings(&self) -> bool {
+        let dom = self.treedom.lock();
+        let arena = dom.arena();
+        self.node_id.previous_sibling(arena).is_some() || self.node_id.next_sibling(arena).is_some()
+    }
+
+    /// Serializes this node (and optionally its subtree) into UTF-8 bytes.
+    ///
+    /// Uses `document_kind` when provided, or falls back to the owning DOM's
+    /// [`treedom::DocumentKind`] when `None`. Returns an empty `Vec` if the node
+    /// has been removed from the arena.
     pub fn serialize_bytes(
         &self,
         indent: u16,
@@ -80,7 +136,7 @@ impl NodeState {
         let dom = self.treedom.lock();
         let document_kind = document_kind.unwrap_or(dom.document_kind);
 
-        let Some(node_data) = dom.get(self.node_id) else {
+        let Some(node_data) = dom.arena().get_data(self.node_id) else {
             // id is out of bounds, its generation stamp does not match, or the node has been removed.
             // so there's nothing to serialize
             return vec![];
@@ -134,6 +190,33 @@ impl NodeState {
         buf
     }
 }
+
+impl PartialEq for NodeState {
+    /// Compares two node handles by owning tree identity, node type, and underlying [`treedom::NodeData`].
+    fn eq(&self, other: &Self) -> bool {
+        if self.node_type != other.node_type
+            || !std::sync::Arc::ptr_eq(&self.treedom, &other.treedom)
+        {
+            return false;
+        }
+
+        if self.node_id == other.node_id {
+            return true;
+        }
+
+        let dom = self.treedom.lock();
+        let arena = dom.arena();
+        let (Some(left), Some(right)) =
+            (arena.get_data(self.node_id), arena.get_data(other.node_id))
+        else {
+            return false;
+        };
+
+        left == right
+    }
+}
+
+impl Eq for NodeState {}
 
 impl<'py> pyo3::IntoPyObject<'py> for NodeState {
     type Error = pyo3::PyErr;
