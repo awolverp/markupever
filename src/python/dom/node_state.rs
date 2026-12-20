@@ -127,9 +127,9 @@ impl NodeState {
     /// Uses `document_kind` when provided, or falls back to the owning DOM's
     /// [`treedom::DocumentKind`] when `None`. Returns an empty `Vec` if the node
     /// has been removed from the arena.
-    pub fn serialize_bytes(
+    pub fn serialize_bytes<I: treedom::Indent>(
         &self,
-        indent: u16,
+        indent: I,
         include_self: bool,
         document_kind: Option<treedom::DocumentKind>,
     ) -> Vec<u8> {
@@ -161,7 +161,7 @@ impl NodeState {
         };
 
         let mut buf = Vec::with_capacity(10);
-        let serializer = treedom::Serializer::new(&dom, self.node_id, indent);
+        let serializer = treedom::Serializer::with_indent(&dom, self.node_id, indent);
 
         // Ignore I/O error because we're writing into a Vec which never throws
         // I/O error

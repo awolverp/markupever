@@ -3,38 +3,161 @@
 use super::TreeDom;
 use super::node::NodeData;
 
-/// Tracks indentation depth and line-break suppression while pretty-printing a DOM tree.
-struct IndentToken {
-    /// Configured spaces per nesting level (`0` disables pretty-printing).
-    indent: u16,
+/// The kind of line an [`Indent`] prefix is rendered for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Line {
+    /// The line that opens an element.
+    Open,
+    /// The line that closes an element whose content spans several lines.
+    Close,
+}
+
+/// Strategy that decides what is written in front of every pretty-printed line.
+///
+/// A fresh [`Clone`] of the strategy is used for each serialization pass, so
+/// implementors must be constructed in their empty/initial state.
+pub trait Indent: Clone {
+    /// Set to `true` if [`Indent::enter`] needs the `has_next_sibling` information.
+    /// It costs a sibling lookup per element, so it is off by default.
+    const NEEDS_SIBLINGS: bool = false;
+
+    /// If `true`, closing tags that would be printed on their own line are omitted.
+    /// Closing tags that stay inline (`<p>text</p>`) are still written.
+    const HIDE_BLOCK_CLOSE: bool = false;
+
+    /// Whether pretty-printing is active. When `false`, output is compact and
+    /// whitespace in text nodes is preserved.
+    fn enabled(&self) -> bool;
+
+    /// Called when an element is entered, before its opening line is rendered.
+    ///
+    /// `has_next_sibling` is only meaningful when [`Indent::NEEDS_SIBLINGS`] is `true`.
+    #[inline(always)]
+    fn enter(&mut self, _has_next_sibling: bool) {}
+
+    /// Called after the closing line of the innermost element has been rendered.
+    #[inline(always)]
+    fn leave(&mut self) {}
+
+    /// Appends the prefix of a `line` of the innermost element to `out`.
+    ///
+    /// `depth` is the number of ancestors of that element (tracked by the
+    /// serializer, so stateless strategies need no bookkeeping).
+    fn prefix(&self, line: Line, depth: u32, out: &mut String);
+}
+
+/// Classic indentation: `width` spaces per nesting level (`0` = compact output).
+#[derive(Clone, Debug)]
+pub struct SpaceIndent {
+    /// Spaces per nesting level.
+    width: u16,
+}
+
+impl SpaceIndent {
+    /// Creates a strategy using `width` spaces per nesting level.
+    #[inline(always)]
+    pub const fn new(width: u16) -> Self {
+        Self { width }
+    }
+}
+
+impl Indent for SpaceIndent {
+    #[inline(always)]
+    fn enabled(&self) -> bool {
+        self.width > 0
+    }
+
+    #[inline]
+    fn prefix(&self, _line: Line, depth: u32, out: &mut String) {
+        let count = usize::from(self.width) * depth as usize;
+        out.extend(std::iter::repeat_n(' ', count));
+    }
+}
+
+/// Tree-like indentation using `│   `, `├── ` and `└── ` guides.
+#[derive(Clone, Debug)]
+pub struct TreeIndent {
+    /// One entry per open element: `true` if a following sibling element exists.
+    siblings: Vec<bool>,
+    /// Do not render a guide for the outermost element (it is printed flush-left).
+    ignore_root: bool,
+}
+
+impl TreeIndent {
+    /// Creates a tree strategy. With `ignore_root`, outermost elements get no guide.
+    #[inline(always)]
+    pub const fn new(ignore_root: bool) -> Self {
+        Self { siblings: Vec::new(), ignore_root }
+    }
+}
+
+impl Indent for TreeIndent {
+    const NEEDS_SIBLINGS: bool = true;
+    const HIDE_BLOCK_CLOSE: bool = true;
+
+    #[inline(always)]
+    fn enabled(&self) -> bool {
+        true
+    }
+
+    #[inline]
+    fn enter(&mut self, has_next_sibling: bool) {
+        self.siblings.push(has_next_sibling);
+    }
+
+    #[inline]
+    fn leave(&mut self) {
+        self.siblings.pop();
+    }
+
+    fn prefix(&self, line: Line, _depth: u32, out: &mut String) {
+        let skip = usize::from(self.ignore_root);
+
+        let Some((&own, ancestors)) = self.siblings.split_last() else {
+            return;
+        };
+
+        // Every ancestor necessarily has children: draw a continuation guide.
+        for &siblings in ancestors.iter().skip(skip) {
+            out.push_str(if siblings { "│   " } else { "    " });
+        }
+
+        // The element's own column.
+        if self.siblings.len() > skip {
+            out.push_str(match (line, own) {
+                (Line::Open, true) => "├── ",
+                (Line::Open, false) => "└── ",
+                (Line::Close, true) => "│   ",
+                (Line::Close, false) => "    ",
+            });
+        }
+    }
+}
+
+/// Tracks line-break state and delegates the line prefix to an [`Indent`] strategy.
+struct IndentToken<I: Indent> {
+    /// Strategy rendering the line prefixes.
+    style: I,
     /// Current element nesting depth.
     nested: u32,
     /// Whether the next write at depth 0 should emit a separating newline.
     newline: bool,
     /// Number of upcoming indentation/newline writes to suppress (used to keep empty or text-only elements inline).
     ignore_end: u32,
+    /// Scratch buffer reused for every prefix.
+    buf: String,
 }
 
-/// Serializer adapter implementing [`html5ever::serialize::Serialize`] for a [`TreeDom`] subtree.
-pub struct Serializer<'d> {
-    /// The [`TreeDom`] containing the subtree to serialize.
-    dom: &'d TreeDom,
-    /// Root [`indextree::NodeId`] of the subtree to serialize.
-    node_id: indextree::NodeId,
-    /// Number of spaces per indentation level (`0` for compact output).
-    indent: u16,
-}
-
-impl IndentToken {
-    /// Creates a new [`IndentToken`] with `len` spaces per indentation level.
+impl<I: Indent> IndentToken<I> {
+    /// Creates a new [`IndentToken`] driven by `style`.
     #[inline(always)]
-    fn new(len: u16) -> Self {
-        Self { indent: len, nested: 0, ignore_end: 0, newline: false }
+    fn new(style: I) -> Self {
+        Self { style, nested: 0, ignore_end: 0, newline: false, buf: String::new() }
     }
 
-    /// Writes a newline and indentation for the current depth unless suppressed.
+    /// Writes a newline and the prefix for the current depth unless suppressed.
     #[inline(never)]
-    fn write<S>(&mut self, serializer: &mut S) -> std::io::Result<()>
+    fn write<S>(&mut self, line: Line, serializer: &mut S) -> std::io::Result<()>
     where
         S: html5ever::serialize::Serializer,
     {
@@ -43,56 +166,94 @@ impl IndentToken {
             return Ok(());
         }
 
-        let count = (self.indent as u32) * self.nested;
+        if !self.style.enabled() {
+            return Ok(());
+        }
 
-        if count == 0 {
+        self.buf.clear();
+        self.style.prefix(line, self.nested, &mut self.buf);
+
+        if self.nested == 0 {
+            // Top level: only separate from whatever was written before.
             if self.newline {
                 serializer.write_text("\n")?;
                 self.newline = false;
             }
-
-            return Ok(());
+        } else {
+            serializer.write_text("\n")?;
         }
 
-        let spaces = " ".repeat(count as usize);
-
-        serializer.write_text("\n")?;
-        serializer.write_text(&spaces)
+        if self.buf.is_empty() { Ok(()) } else { serializer.write_text(&self.buf) }
     }
 
-    /// Emits leading indentation before opening an element and increments nesting depth.
+    /// Forces a line break at the current depth (used after top-level nodes such as doctypes).
+    #[inline]
+    fn break_line<S: html5ever::serialize::Serializer>(
+        &mut self,
+        serializer: &mut S,
+    ) -> std::io::Result<()> {
+        self.newline = self.style.enabled();
+        self.write(Line::Open, serializer)?;
+        self.newline = false;
+
+        Ok(())
+    }
+
+    /// Emits the leading prefix before opening an element and increments nesting depth.
     #[inline]
     fn start_elem<S: html5ever::serialize::Serializer>(
         &mut self,
+        has_next_sibling: bool,
         serializer: &mut S,
     ) -> std::io::Result<()> {
         if self.ignore_end > 0 {
             self.ignore_end -= 1;
         }
 
-        self.write(serializer)?;
+        self.style.enter(has_next_sibling);
+        self.write(Line::Open, serializer)?;
 
         self.nested += 1;
-        self.newline = self.indent > 0;
+        self.newline = self.style.enabled();
 
         Ok(())
     }
 
-    /// Decrements nesting depth and emits indentation before closing an element.
+    /// Decrements nesting depth and emits the prefix before closing an element.
     #[inline]
     fn end_elem<S: html5ever::serialize::Serializer>(
         &mut self,
         serializer: &mut S,
     ) -> std::io::Result<()> {
         self.nested -= 1;
-        self.write(serializer)
+        self.write(Line::Close, serializer)?;
+        self.style.leave();
+
+        Ok(())
     }
 
-    /// Marks the next closing tag write to skip emitting a leading newline/indent.
+    /// Leaves an element without emitting a line break or prefix.
+    #[inline]
+    fn skip_end_elem(&mut self) {
+        self.nested -= 1;
+        self.style.leave();
+    }
+
+    /// Marks the next closing tag write to skip emitting a leading newline/prefix.
     #[inline(always)]
     fn ignore_end(&mut self) {
         self.ignore_end += 1;
     }
+}
+
+/// Serializer adapter implementing [`html5ever::serialize::Serialize`] for a [`TreeDom`] subtree.
+pub struct Serializer<'d, I: Indent = SpaceIndent> {
+    /// The [`TreeDom`] containing the subtree to serialize.
+    dom: &'d TreeDom,
+    /// Root [`indextree::NodeId`] of the subtree to serialize.
+    node_id: indextree::NodeId,
+    /// Indentation strategy (cloned fresh for every serialization pass).
+    indent: I,
 }
 
 /// Escapes markup-significant characters (`&`, `"`, `<`, `>`) inside doctype values.
@@ -111,7 +272,17 @@ fn escape_doctype(value: &str) -> String {
     escaped
 }
 
-impl Serializer<'_> {
+impl<I: Indent> Serializer<'_, I> {
+    /// Whether a later sibling of `id` is an element (i.e. will get a line of its own).
+    ///
+    /// The serialization root never has siblings, they are outside the subtree.
+    fn has_next_element(&self, id: indextree::NodeId) -> bool {
+        id != self.node_id
+            && id.following_siblings(&self.dom.arena).skip(1).any(|sibling| {
+                matches!(self.dom.arena.get_data(sibling), Some(NodeData::Element(_)))
+            })
+    }
+
     /// Drives `serializer` over an iterator of [`indextree::NodeEdge`] traversal events.
     #[cfg_attr(feature = "nightly", optimize(speed))]
     fn serialize_iterator<S>(
@@ -122,17 +293,25 @@ impl Serializer<'_> {
     where
         S: html5ever::serialize::Serializer,
     {
-        let mut indent_token = IndentToken::new(self.indent);
+        let pretty = self.indent.enabled();
+        let mut indent_token = IndentToken::new(self.indent.clone());
         let mut last_opened: Option<indextree::NodeId> = None;
 
         for edge in iter {
             match edge {
                 indextree::NodeEdge::End(id) => {
                     if let Some(NodeData::Element(element)) = self.dom.arena.get_data(id) {
-                        // Suppress the break only for the element that just
-                        // opened, so an empty tag stays on one line. A
-                        // same-named descendant must not eat the outer close.
-                        if last_opened == Some(id) && indent_token.ignore_end == 0 {
+                        // The element that just opened has no element children, so its
+                        // closing tag stays on the same line.
+                        let inline = last_opened == Some(id);
+
+                        if I::HIDE_BLOCK_CLOSE && pretty && !inline {
+                            // Closing tag would be on its own line: drop it entirely.
+                            indent_token.skip_end_elem();
+                            continue;
+                        }
+
+                        if inline && indent_token.ignore_end == 0 {
                             indent_token.ignore_end();
                         }
 
@@ -163,17 +342,17 @@ impl Serializer<'_> {
                         }
 
                         serializer.write_doctype(&buf)?;
-
-                        indent_token.newline = indent_token.indent > 0;
-                        indent_token.write(serializer)?;
-                        indent_token.newline = false;
+                        indent_token.break_line(serializer)?;
                     }
                     Some(NodeData::Element(element)) => {
                         use std::ops::Deref;
 
                         last_opened = Some(id);
 
-                        indent_token.start_elem(serializer)?;
+                        // Compile-time `false` for strategies that don't need it.
+                        let has_next_sibling = I::NEEDS_SIBLINGS && self.has_next_element(id);
+
+                        indent_token.start_elem(has_next_sibling, serializer)?;
                         serializer.start_elem(
                             element.name.clone(),
                             element.attrs.iter().map(|(key, val)| (key, val.deref())),
@@ -184,7 +363,7 @@ impl Serializer<'_> {
                     }
                     Some(NodeData::Text(text)) => {
                         // Without indentation, whitespace is significant: write it unchanged.
-                        if self.indent == 0 {
+                        if !pretty {
                             serializer.write_text(&text.0)?;
                         } else if !text.0.trim_ascii().is_empty() {
                             serializer.write_text(text.0.trim_ascii_end())?;
@@ -202,10 +381,18 @@ impl Serializer<'_> {
     }
 }
 
-impl<'d> Serializer<'d> {
-    /// Creates a new [`Serializer`] targeting `node_id` in `dom` with the given `indent` width.
+impl<'d> Serializer<'d, SpaceIndent> {
+    /// Creates a new [`Serializer`] targeting `node_id` in `dom`, indenting with `indent` spaces per level.
     #[inline(always)]
     pub fn new(dom: &'d TreeDom, node_id: indextree::NodeId, indent: u16) -> Self {
+        Self::with_indent(dom, node_id, SpaceIndent::new(indent))
+    }
+}
+
+impl<'d, I: Indent> Serializer<'d, I> {
+    /// Creates a new [`Serializer`] targeting `node_id` in `dom` with a custom [`Indent`] strategy.
+    #[inline(always)]
+    pub fn with_indent(dom: &'d TreeDom, node_id: indextree::NodeId, indent: I) -> Self {
         Self { dom, node_id, indent }
     }
 }
@@ -217,7 +404,7 @@ fn skip_last<T>(mut iter: impl Iterator<Item = T>) -> impl Iterator<Item = T> {
     iter.scan(last, |state, item| state.replace(item))
 }
 
-impl html5ever::serialize::Serialize for Serializer<'_> {
+impl<I: Indent> html5ever::serialize::Serialize for Serializer<'_, I> {
     /// Serializes the configured subtree into `serializer` according to `traversal_scope`.
     #[cfg_attr(feature = "nightly", optimize(size))]
     fn serialize<S>(

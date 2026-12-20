@@ -24,12 +24,13 @@ class BaseNode:
     """
 
     @property
-    @deprecated("Use `treedom` property instead.")
+    @deprecated("Use `treedom` property instead. This will be removed in v1.0.0.")
     def tree(self) -> TreeDom:
         """Owning `TreeDom` instance for this node.
 
         Note:
             Deprecated. Use the `treedom` property instead.
+            This will be removed in v1.0.0.
         """
 
     @property
@@ -120,6 +121,9 @@ class BaseNode:
     def __ne__(self, other: object) -> bool:
         """Returns whether this node differs from `other`."""
 
+    def __repr__(self) -> str:
+        """Returns a developer-facing string representation."""
+
 @typing.final
 class Document(BaseNode):
     """Root document node of an HTML or XML DOM tree."""
@@ -191,6 +195,7 @@ class TreeDom:
     def root(self) -> Document:
         """Root `Document` node of this DOM tree."""
 
+    @deprecated("Use `self.root.serialize_bytes()` directly instead. This will be removed in v1.0.0.")
     def serialize_bytes(
         self,
         indent: int = ...,
@@ -214,8 +219,13 @@ class TreeDom:
         Raises:
             ValueError: If `document_kind` is not a recognized dialect name.
             TypeError: If `document_kind` is neither a `str` nor `None`.
+
+        Note:
+            Deprecated. Use `self.root.serialize_bytes()` directly instead.
+            This will be removed in v1.0.0.
         """
 
+    @deprecated("Use `self.root.serialize()` directly instead. This will be removed in v1.0.0.")
     def serialize(
         self,
         indent: int = ...,
@@ -239,6 +249,23 @@ class TreeDom:
         Raises:
             ValueError: If `document_kind` is not a recognized dialect name.
             TypeError: If `document_kind` is neither a `str` nor `None`.
+
+        Note:
+            Deprecated. Use `self.root.serialize()` directly instead.
+            This will be removed in v1.0.0.
+        """
+
+    def live_count(self) -> int:
+        """Returns the number of live (non-removed) nodes in the arena.
+
+        For the total slot count (including removed nodes), use `len(self)`.
+        """
+
+    def __len__(self) -> int:
+        """Returns the number of slots in the arena, including removed nodes.
+
+        Removed nodes are still counted because they remain in the internal storage.
+        Use `live_count()` to count only live nodes.
         """
 
     def __eq__(self, other: object) -> bool:
@@ -247,5 +274,6 @@ class TreeDom:
     def __ne__(self, other: object) -> bool:
         """Returns whether this `TreeDom` differs from `other`."""
 
+    def __str__(self) -> str: ...
     def __repr__(self) -> str:
-        """Returns a developer-facing string representation of this `TreeDom`."""
+        """Returns a developer-facing string representation."""

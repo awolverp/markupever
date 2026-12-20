@@ -17,7 +17,10 @@ mod namespaces;
 pub use namespaces::NamespaceMap;
 
 mod serializer;
+pub use serializer::Indent;
 pub use serializer::Serializer;
+pub use serializer::SpaceIndent;
+pub use serializer::TreeIndent;
 
 mod parser;
 pub use parser::ParserSink;

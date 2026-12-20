@@ -8,6 +8,8 @@ pub mod internal;
 pub mod matching;
 pub mod treedom;
 
+pub mod python_repr;
+
 mod python;
 
 /// Register nested `#[pymodule]` exports in `sys.modules`.

@@ -1,12 +1,9 @@
-//! PyO3 bindings for `markupever.dom` (`TreeDom`, `BaseNode`, and concrete node subclasses).
-
 mod node_state;
 pub use node_state::NodeState;
 pub use node_state::NodeType;
 
 use crate::internal::lock;
 use crate::internal::pyutils;
-use crate::internal::repr;
 use crate::python::from_pyobject;
 use crate::treedom;
 
@@ -63,9 +60,7 @@ pub struct PyTreeDom(pub lock::ArcMutex<treedom::TreeDom>);
 #[pyo3::pymethods]
 impl PyBaseNode {
     /// Owning `TreeDom` instance for this node.
-    ///
-    /// Note:
-    ///     Deprecated. Use the `treedom` property instead.
+    // TODO: Deprecated.
     #[getter]
     #[inline(always)]
     fn tree(&self) -> PyTreeDom {
@@ -141,7 +136,11 @@ impl PyBaseNode {
         include_self: bool,
         document_kind: Option<from_pyobject::IntoFromStr<treedom::DocumentKind>>,
     ) -> Vec<u8> {
-        self.0.serialize_bytes(indent, include_self, document_kind.map(|x| x.0))
+        self.0.serialize_bytes(
+            treedom::SpaceIndent::new(indent),
+            include_self,
+            document_kind.map(|x| x.0),
+        )
     }
 
     /// Serializes this node and its subtree to a string.
@@ -157,7 +156,11 @@ impl PyBaseNode {
         include_self: bool,
         document_kind: Option<from_pyobject::IntoFromStr<treedom::DocumentKind>>,
     ) -> String {
-        let bytes = self.0.serialize_bytes(indent, include_self, document_kind.map(|x| x.0));
+        let bytes = self.0.serialize_bytes(
+            treedom::SpaceIndent::new(indent),
+            include_self,
+            document_kind.map(|x| x.0),
+        );
         String::from_utf8_lossy_owned(bytes)
     }
 
@@ -169,6 +172,18 @@ impl PyBaseNode {
     /// Returns whether this node differs from `other`.
     fn __ne__(&self, other: &Self) -> bool {
         self.0 != other.0
+    }
+
+    /// Returns a developer-facing string representation of this `BaseNode`.
+    fn __repr__(&self) -> String {
+        use crate::python_repr::PythonRepr;
+
+        let dom = self.0.treedom.lock();
+
+        match dom.arena().get_data(self.0.node_id) {
+            Some(x) => x.python_repr().into_string(),
+            None => "BaseNode(<no data - freed>)".to_string(),
+        }
     }
 }
 
@@ -232,6 +247,7 @@ impl PyTreeDom {
     }
 
     /// Serializes the root node and its subtree to UTF-8 bytes.
+    // TODO: Deprecated.
     #[pyo3(signature=(
         indent=0,
         *,
@@ -244,10 +260,15 @@ impl PyTreeDom {
         include_self: bool,
         document_kind: Option<from_pyobject::IntoFromStr<treedom::DocumentKind>>,
     ) -> Vec<u8> {
-        self.root().serialize_bytes(indent, include_self, document_kind.map(|x| x.0))
+        self.root().serialize_bytes(
+            treedom::SpaceIndent::new(indent),
+            include_self,
+            document_kind.map(|x| x.0),
+        )
     }
 
     /// Serializes the root node and its subtree to a string.
+    // TODO: Deprecated.
     #[pyo3(signature=(
         indent=0,
         *,
@@ -260,8 +281,29 @@ impl PyTreeDom {
         include_self: bool,
         document_kind: Option<from_pyobject::IntoFromStr<treedom::DocumentKind>>,
     ) -> String {
-        let bytes = self.root().serialize_bytes(indent, include_self, document_kind.map(|x| x.0));
+        let bytes = self.root().serialize_bytes(
+            treedom::SpaceIndent::new(indent),
+            include_self,
+            document_kind.map(|x| x.0),
+        );
         String::from_utf8_lossy_owned(bytes)
+    }
+
+    /// Returns the number of live (non-removed) nodes in the arena.
+    ///
+    /// For the total slot count (including removed nodes), use `len(self)`.
+    fn live_count(&self) -> usize {
+        let dom = self.0.lock();
+        dom.arena().live_count()
+    }
+
+    /// Returns the number of slots in the arena, including removed nodes.
+    ///
+    /// Removed nodes are still counted because they remain in the internal storage.
+    /// Use `live_count()` to count only live nodes.
+    fn __len__(&self) -> usize {
+        let dom = self.0.lock();
+        dom.arena().len()
     }
 
     /// Returns whether this `TreeDom` equals `other` in arena contents and metadata.
@@ -279,27 +321,14 @@ impl PyTreeDom {
         !self.__eq__(other)
     }
 
+    fn __str__(&self) -> String {
+        let bytes = self.root().serialize_bytes(treedom::TreeIndent::new(true), true, None);
+        String::from_utf8_lossy_owned(bytes)
+    }
+
     /// Returns a developer-facing string representation of this `TreeDom`.
     fn __repr__(&self) -> String {
-        let dom = self.0.lock();
-        let arena = dom.arena();
-
-        let mut fmt = repr::ReprFormatter::new_call("TreeDom");
-        fmt.keyword("capacity", arena.capacity());
-
-        {
-            let mut list = fmt.keyword_list("namespaces");
-
-            for ns in dom.namespaces().prefix_namespace_pairs() {
-                list.positional_tuple().positional(ns.0.as_str()).positional(ns.1.as_str());
-            }
-        }
-
-        fmt.keyword("document_kind", Into::<&'static str>::into(dom.document_kind))
-            .keyword("quirks_mode", Into::<&'static str>::into(dom.quirks_mode))
-            .keyword("len", arena.len())
-            .keyword("live_count", arena.live_count());
-
-        fmt.into_string()
+        use crate::python_repr::PythonRepr;
+        self.0.lock().python_repr().into_string()
     }
 }

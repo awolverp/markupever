@@ -68,12 +68,19 @@ pub struct ElementAttrs {
 
 impl ElementAttrs {
     /// Creates a new `ElementAttrs` from an iterator of `(QualName, AtomicTendril)` pairs.
+    #[inline(always)]
     pub fn new(attrs: impl IntoIterator<Item = (html5ever::QualName, AtomicTendril)>) -> Self {
         Self {
             attrs: attrs.into_iter().collect(),
             id_cache: std::cell::OnceCell::new(),
             classes_cache: std::cell::OnceCell::new(),
         }
+    }
+
+    /// Returns true if the vector is empty.
+    #[inline(always)]
+    pub fn is_empty(&self) -> bool {
+        self.attrs.is_empty()
     }
 
     /// Appends each `(name, value)` if no attribute with `name` is already present.
@@ -107,7 +114,7 @@ impl ElementAttrs {
     }
 
     /// Returns the value of the first attribute matching the given `QualName`, if present.
-    #[inline(always)]
+    #[inline]
     pub fn get(&self, name: &html5ever::QualName) -> Option<&str> {
         self.attrs.iter().find(|(k, _)| k == name).map(|(_, v)| &**v)
     }
