@@ -89,4 +89,12 @@ impl NamespaceMap {
         // SAFETY: `uris[idx].1.get() > 1`, so `get() - 1` is at least `1`.
         uris[idx].1 = unsafe { NonZeroUsize::new_unchecked(uris[idx].1.get() - 1) };
     }
+
+    pub fn prefix_namespace_pairs<'a>(
+        &'a self,
+    ) -> impl Iterator<Item = (html5ever::Prefix, html5ever::Namespace)> + 'a {
+        self.0.iter().flat_map(|(prefix, namespaces)| {
+            namespaces.iter().map(move |(ns, _)| (prefix.clone(), ns.clone()))
+        })
+    }
 }

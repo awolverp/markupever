@@ -45,6 +45,8 @@ pub struct Comment(pub AtomicTendril);
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Text(pub AtomicTendril);
 
+/// An element.
+///
 /// Stores an element's attributes in a cache-friendly, inline-allocated list
 /// alongside lazy caches for `id` and parsed CSS classes.
 #[derive(Debug, Clone)]
@@ -166,7 +168,7 @@ impl PartialEq for ElementAttrs {
 }
 impl Eq for ElementAttrs {}
 
-/// An HTML, SVG, or MathML element node.
+/// An HTML, XML, SVG, or MathML element node.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Element {
     /// The qualified tag name (namespace, optional prefix, and local name).
@@ -204,7 +206,7 @@ pub enum NodeData {
     /// A text (character data) node.
     Text(Text),
     /// An HTML, SVG, or MathML element.
-    Element(Box<Element>),
+    Element(Element),
     /// A `<?target data?>` processing instruction.
     ProcessingInstruction(ProcessingInstruction),
 }
@@ -228,11 +230,6 @@ impl_nodedata_from_trait!(
     Doctype Doctype
     Comment Comment
     Text Text
+    Element Element
     ProcessingInstruction ProcessingInstruction
 );
-
-impl From<Element> for NodeData {
-    fn from(value: Element) -> Self {
-        Self::Element(Box::new(value))
-    }
-}

@@ -29,14 +29,55 @@ pub use parser::create_xml_document_parser;
 mod tests;
 
 /// The markup language mode associated with a [`TreeDom`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, strum::EnumIs)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, strum::EnumIs, strum::EnumString, strum::IntoStaticStr,
+)]
+#[strum(ascii_case_insensitive)]
 pub enum DocumentKind {
     /// Document kind has not been determined or was constructed manually.
+    #[strum(serialize = "unknown")]
     Unknown,
     /// Document parsed or treated as HTML.
+    #[strum(serialize = "html")]
     Html,
     /// Document parsed or treated as XML.
+    #[strum(serialize = "xml")]
     Xml,
+}
+
+/// A document's quirks mode. Custom version of `html5ever::interface::QuirksMode`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, strum::EnumString, strum::IntoStaticStr)]
+#[strum(ascii_case_insensitive)]
+pub enum QuirksMode {
+    /// `html5ever::interface::QuirksMode::Quirks`
+    #[strum(serialize = "full")]
+    Full,
+    /// `html5ever::interface::QuirksMode::LimitedQuirks`
+    #[strum(serialize = "limited")]
+    Limited,
+    /// `html5ever::interface::QuirksMode::NoQuirks`
+    #[strum(serialize = "off")]
+    Off,
+}
+
+impl From<QuirksMode> for html5ever::interface::QuirksMode {
+    fn from(value: QuirksMode) -> Self {
+        match value {
+            QuirksMode::Full => html5ever::interface::QuirksMode::Quirks,
+            QuirksMode::Limited => html5ever::interface::QuirksMode::LimitedQuirks,
+            QuirksMode::Off => html5ever::interface::QuirksMode::NoQuirks,
+        }
+    }
+}
+
+impl From<html5ever::interface::QuirksMode> for QuirksMode {
+    fn from(value: html5ever::interface::QuirksMode) -> Self {
+        match value {
+            html5ever::interface::QuirksMode::Quirks => QuirksMode::Full,
+            html5ever::interface::QuirksMode::LimitedQuirks => QuirksMode::Limited,
+            html5ever::interface::QuirksMode::NoQuirks => QuirksMode::Off,
+        }
+    }
 }
 
 /// Shorthand for `indextree::Arena<NodeData>`
@@ -60,7 +101,7 @@ pub struct TreeDom {
     /// Markup dialect of the document (`HTML`, `XML`, or `Unknown`).
     pub document_kind: DocumentKind,
     /// HTML parser quirks mode determined for the document.
-    pub quirks_mode: html5ever::interface::QuirksMode,
+    pub quirks_mode: QuirksMode,
 }
 
 impl TreeDom {
@@ -71,7 +112,7 @@ impl TreeDom {
         namespaces: NamespaceMap,
         fragment_context: Option<html5ever::QualName>,
         document_kind: DocumentKind,
-        quirks_mode: html5ever::interface::QuirksMode,
+        quirks_mode: QuirksMode,
     ) -> Self {
         Self::with_capacity(1, root, namespaces, fragment_context, document_kind, quirks_mode)
     }
@@ -83,9 +124,9 @@ impl TreeDom {
         namespaces: NamespaceMap,
         fragment_context: Option<html5ever::QualName>,
         document_kind: DocumentKind,
-        quirks_mode: html5ever::interface::QuirksMode,
+        quirks_mode: QuirksMode,
     ) -> Self {
-        let mut arena = Arena::with_capacity(capacity);
+        let mut arena = Arena::with_capacity(capacity.max(1));
         let root = arena.new_node(root.into());
 
         Self { arena, root, namespaces, fragment_context, document_kind, quirks_mode }

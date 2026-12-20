@@ -5,6 +5,7 @@ use std::cell;
 
 use super::DocumentKind;
 use super::NamespaceMap;
+use super::QuirksMode;
 use super::TreeDom;
 use super::node;
 
@@ -30,7 +31,7 @@ impl ParserSink {
         capacity: usize,
         fragment_context: Option<html5ever::QualName>,
         document_kind: DocumentKind,
-        quirks_mode: html5ever::interface::QuirksMode,
+        quirks_mode: QuirksMode,
     ) -> Self {
         let dom = TreeDom::with_capacity(
             capacity,
@@ -97,7 +98,7 @@ pub fn create_html_document_parser(
         capacity_hint,
         None,
         DocumentKind::Html,
-        tree_builder.quirks_mode,
+        tree_builder.quirks_mode.into(),
     );
     let opts = html5ever::driver::ParseOpts { tokenizer, tree_builder };
     html5ever::driver::parse_document(sink, opts)
@@ -120,7 +121,7 @@ pub fn create_html_fragment_parser(
         capacity_hint,
         Some(context.clone()),
         DocumentKind::Html,
-        quirks_mode,
+        quirks_mode.into(),
     );
     // Create the context element explicitly so `into_dom` can free it without cloning the tree.
     let context_elem = html5ever::interface::create_element(&sink, context, Vec::new());
@@ -138,12 +139,7 @@ pub fn create_xml_document_parser(
     capacity_hint: usize,
     tokenizer: xml5ever::tokenizer::XmlTokenizerOpts,
 ) -> xml5ever::driver::XmlParser<ParserSink> {
-    let sink = ParserSink::with_capacity(
-        capacity_hint,
-        None,
-        DocumentKind::Xml,
-        html5ever::interface::QuirksMode::NoQuirks,
-    );
+    let sink = ParserSink::with_capacity(capacity_hint, None, DocumentKind::Xml, QuirksMode::Off);
 
     let opts = xml5ever::driver::XmlParseOpts { tokenizer, tree_builder: Default::default() };
     xml5ever::driver::parse_document(sink, opts)
@@ -171,7 +167,7 @@ impl html5ever::interface::TreeSink for ParserSink {
 
     #[inline(always)]
     fn set_quirks_mode(&self, mode: html5ever::interface::QuirksMode) {
-        self.dom.borrow_mut().quirks_mode = mode;
+        self.dom.borrow_mut().quirks_mode = mode.into();
     }
 
     #[inline(always)]

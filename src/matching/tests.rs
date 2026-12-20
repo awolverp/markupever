@@ -100,14 +100,13 @@ fn parses_valid_and_rejects_invalid_selectors() {
     ];
 
     for expr in valid {
-        ExpressionGroup::new(expr, None, html5ever::interface::QuirksMode::NoQuirks)
+        ExpressionGroup::new(expr, None, treedom::QuirksMode::Off)
             .unwrap_or_else(|e| panic!("expected `{expr}` to parse, got {e}"));
     }
 
     let invalid = ["<bad expr>", "a:child-nth(1)", "div..example", "div - li", ":matches(div)"];
     for expr in invalid {
-        let err = ExpressionGroup::new(expr, None, html5ever::interface::QuirksMode::NoQuirks)
-            .unwrap_err();
+        let err = ExpressionGroup::new(expr, None, treedom::QuirksMode::Off).unwrap_err();
 
         assert!(!err.to_string().is_empty());
     }

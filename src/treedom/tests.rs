@@ -277,18 +277,13 @@ mod serializer {
     use crate::treedom::ElementAttrs;
     use crate::treedom::NamespaceMap;
     use crate::treedom::ProcessingInstruction;
+    use crate::treedom::QuirksMode;
     use crate::treedom::Serializer;
     use crate::treedom::Text;
     use crate::treedom::TreeDom;
 
     fn make_dom() -> TreeDom {
-        TreeDom::new(
-            Document,
-            NamespaceMap::default(),
-            None,
-            DocumentKind::Html,
-            html5ever::interface::QuirksMode::NoQuirks,
-        )
+        TreeDom::new(Document, NamespaceMap::default(), None, DocumentKind::Html, QuirksMode::Off)
     }
 
     fn make_element(tag: &str, attrs: Vec<(&str, &str)>) -> Element {
@@ -466,6 +461,7 @@ mod htmlparser {
     use crate::treedom::DocumentKind;
     use crate::treedom::NodeData;
     use crate::treedom::ProcessingInstruction;
+    use crate::treedom::QuirksMode;
     use crate::treedom::Serializer;
     use crate::treedom::Text;
     use crate::treedom::TreeDom;
@@ -495,7 +491,7 @@ mod htmlparser {
 
         let dom = parser.into_dom();
         assert_eq!(dom.document_kind, DocumentKind::Html);
-        assert_eq!(dom.quirks_mode, html5ever::interface::QuirksMode::NoQuirks);
+        assert_eq!(dom.quirks_mode, QuirksMode::Off);
         assert!(dom.fragment_context.is_none());
         assert_eq!(dom.get(dom.root), Some(&NodeData::Document(Document)));
         assert_eq!(
@@ -558,7 +554,7 @@ mod htmlparser {
         assert!(!no_doctype.errors().is_empty());
 
         let dom = no_doctype.into_dom();
-        assert_eq!(dom.quirks_mode, html5ever::interface::QuirksMode::Quirks);
+        assert_eq!(dom.quirks_mode, QuirksMode::Full);
 
         let html = dom.root.first_child(&dom.arena).unwrap();
         let body = html.last_child(&dom.arena).unwrap();
@@ -569,7 +565,7 @@ mod htmlparser {
             .one("<!DOCTYPE HTML PUBLIC \"-//W3C//DTD HTML 4.01 Transitional//EN\" \"http://www.w3.org/TR/html4/loose.dtd\"><html></html>")
             .into_dom();
 
-        assert_eq!(limited.quirks_mode, html5ever::interface::QuirksMode::LimitedQuirks);
+        assert_eq!(limited.quirks_mode, QuirksMode::Limited);
     }
 
     #[test]
@@ -951,6 +947,7 @@ mod xmlparser {
     use crate::treedom::DocumentKind;
     use crate::treedom::NodeData;
     use crate::treedom::ProcessingInstruction;
+    use crate::treedom::QuirksMode;
     use crate::treedom::Serializer;
     use crate::treedom::Text;
     use crate::treedom::TreeDom;
@@ -978,7 +975,7 @@ mod xmlparser {
 
         let dom = parser.into_dom();
         assert_eq!(dom.document_kind, DocumentKind::Xml);
-        assert_eq!(dom.quirks_mode, html5ever::interface::QuirksMode::NoQuirks);
+        assert_eq!(dom.quirks_mode, QuirksMode::Off);
         assert!(dom.fragment_context.is_none());
         assert_eq!(dom.get(dom.root), Some(&NodeData::Document(Document)));
 

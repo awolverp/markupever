@@ -108,7 +108,7 @@ impl ExpressionGroup {
     pub fn new(
         content: &str,
         namespaces: Option<&treedom::NamespaceMap>,
-        quirks: html5ever::interface::QuirksMode,
+        quirks: treedom::QuirksMode,
     ) -> Result<Self, cssparser::ParseError<SelectorParseError>> {
         let mut parser = cssparser::Parser::new(content);
         let selectors = selectors::SelectorList::parse(
@@ -118,11 +118,9 @@ impl ExpressionGroup {
         )?;
 
         let quirks = match quirks {
-            html5ever::interface::QuirksMode::Quirks => selectors::matching::QuirksMode::Quirks,
-            html5ever::interface::QuirksMode::LimitedQuirks => {
-                selectors::matching::QuirksMode::LimitedQuirks
-            }
-            html5ever::interface::QuirksMode::NoQuirks => selectors::matching::QuirksMode::NoQuirks,
+            treedom::QuirksMode::Full => selectors::matching::QuirksMode::Quirks,
+            treedom::QuirksMode::Limited => selectors::matching::QuirksMode::LimitedQuirks,
+            treedom::QuirksMode::Off => selectors::matching::QuirksMode::NoQuirks,
         };
 
         Ok(Self { selectors, quirks })

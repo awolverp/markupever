@@ -1,0 +1,182 @@
+use crate::internal::lock;
+use crate::treedom;
+
+// TODO: remove `#[allow(dead_code)]`s
+
+/// The kind a node. It helps us in hot paths to know node type without locking and checking
+/// `treedom`.
+#[allow(dead_code)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, strum::EnumIs)]
+pub enum NodeType {
+    /// The root document node.
+    Document,
+    /// A `<!DOCTYPE ...>` declaration.
+    Doctype,
+    /// A `<!-- ... -->` comment node.
+    Comment,
+    /// A text (character data) node.
+    Text,
+    /// An HTML, SVG, or MathML element.
+    Element,
+    /// A `<?target data?>` processing instruction.
+    ProcessingInstruction,
+}
+
+#[derive(Clone)]
+pub struct NodeState {
+    pub(super) treedom: lock::ArcMutex<treedom::TreeDom>,
+    pub(super) node_id: indextree::NodeId,
+    pub(super) node_type: NodeType,
+}
+
+impl NodeState {
+    /// Creates a new [`NodeState`] without checking the node type and avaibility.
+    ///
+    /// # Safety
+    /// Node should be not freed, and `node_type` must match the real node data type.
+    #[inline(always)]
+    pub unsafe fn new_unchecked(
+        treedom: lock::ArcMutex<treedom::TreeDom>,
+        node_id: indextree::NodeId,
+        node_type: NodeType,
+    ) -> Self {
+        Self { treedom, node_id, node_type }
+    }
+
+    /// Creates a new [`NodeState`] with locking `treedom` to finding the node type,
+    /// also checks the `node_id` correctness.
+    #[allow(dead_code)]
+    pub fn new(
+        treedom: lock::ArcMutex<treedom::TreeDom>,
+        node_id: indextree::NodeId,
+    ) -> Option<Self> {
+        let node_type: NodeType = {
+            let lock = treedom.lock();
+
+            match lock.get(node_id) {
+                Some(treedom::NodeData::Document(..)) => NodeType::Document,
+                Some(treedom::NodeData::Doctype(..)) => NodeType::Doctype,
+                Some(treedom::NodeData::Comment(..)) => NodeType::Comment,
+                Some(treedom::NodeData::Text(..)) => NodeType::Text,
+                Some(treedom::NodeData::Element(..)) => NodeType::Element,
+                Some(treedom::NodeData::ProcessingInstruction(..)) => {
+                    NodeType::ProcessingInstruction
+                }
+                None => return None,
+            }
+        };
+
+        Some(unsafe { Self::new_unchecked(treedom, node_id, node_type) })
+    }
+
+    /// Serializes the node into bytes, using `document_kind` or falling back to the DOM's own
+    /// [`treedom::DocumentKind`] when `None`.
+    pub fn serialize_bytes(
+        &self,
+        indent: u16,
+        include_self: bool,
+        document_kind: Option<treedom::DocumentKind>,
+    ) -> Vec<u8> {
+        let dom = self.treedom.lock();
+        let document_kind = document_kind.unwrap_or(dom.document_kind);
+
+        let Some(node_data) = dom.get(self.node_id) else {
+            // id is out of bounds, its generation stamp does not match, or the node has been removed.
+            // so there's nothing to serialize
+            return vec![];
+        };
+
+        let traversal_scope = {
+            if self.node_type.is_document()
+                && let Some(context) = dom.fragment_context.clone()
+            {
+                // A fragment's nodes are the children of the document node, but were parsed as
+                // children of the context element, so serialize them as its children: for example,
+                // text parsed in a <script> context is raw text.
+                html5ever::serialize::TraversalScope::ChildrenOnly(Some(context))
+            } else if include_self {
+                html5ever::serialize::TraversalScope::IncludeNode
+            } else {
+                // The serializer needs the parent's name to know whether its text
+                // children are raw text (as in <script> or <style>).
+                let name = node_data.try_as_element_ref().map(|e| e.name.clone());
+                html5ever::serialize::TraversalScope::ChildrenOnly(name)
+            }
+        };
+
+        let mut buf = Vec::with_capacity(10);
+        let serializer = treedom::Serializer::new(&dom, self.node_id, indent);
+
+        // Ignore I/O error because we're writing into a Vec which never throws
+        // I/O error
+        let _ = match document_kind {
+            treedom::DocumentKind::Html => html5ever::serialize::serialize(
+                &mut buf,
+                &serializer,
+                html5ever::serialize::SerializeOpts { traversal_scope, ..Default::default() },
+            ),
+            treedom::DocumentKind::Xml => xml5ever::serialize::serialize(
+                &mut buf,
+                &serializer,
+                xml5ever::serialize::SerializeOpts { traversal_scope },
+            ),
+            treedom::DocumentKind::Unknown => {
+                // TODO: warn user to specify explicitly the document_kind
+                // to prevent this fallback to xml5ever
+                xml5ever::serialize::serialize(
+                    &mut buf,
+                    &serializer,
+                    xml5ever::serialize::SerializeOpts { traversal_scope },
+                )
+            }
+        };
+
+        buf
+    }
+}
+
+impl<'py> pyo3::IntoPyObject<'py> for NodeState {
+    type Error = pyo3::PyErr;
+    type Target = pyo3::PyAny;
+    type Output = pyo3::Bound<'py, Self::Target>;
+
+    fn into_pyobject(self, py: pyo3::prelude::Python<'py>) -> Result<Self::Output, Self::Error> {
+        match self.node_type {
+            NodeType::Document => pyo3::Bound::new(
+                py,
+                pyo3::PyClassInitializer::from(super::PyBaseNode(self))
+                    .add_subclass(super::PyDocument),
+            )
+            .map(pyo3::Bound::into_any),
+            NodeType::Doctype => pyo3::Bound::new(
+                py,
+                pyo3::PyClassInitializer::from(super::PyBaseNode(self))
+                    .add_subclass(super::PyDoctype),
+            )
+            .map(pyo3::Bound::into_any),
+            NodeType::Comment => pyo3::Bound::new(
+                py,
+                pyo3::PyClassInitializer::from(super::PyBaseNode(self))
+                    .add_subclass(super::PyComment),
+            )
+            .map(pyo3::Bound::into_any),
+            NodeType::Text => pyo3::Bound::new(
+                py,
+                pyo3::PyClassInitializer::from(super::PyBaseNode(self)).add_subclass(super::PyText),
+            )
+            .map(pyo3::Bound::into_any),
+            NodeType::Element => pyo3::Bound::new(
+                py,
+                pyo3::PyClassInitializer::from(super::PyBaseNode(self))
+                    .add_subclass(super::PyElement),
+            )
+            .map(pyo3::Bound::into_any),
+            NodeType::ProcessingInstruction => pyo3::Bound::new(
+                py,
+                pyo3::PyClassInitializer::from(super::PyBaseNode(self))
+                    .add_subclass(super::PyProcessingInstruction),
+            )
+            .map(pyo3::Bound::into_any),
+        }
+    }
+}
