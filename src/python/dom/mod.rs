@@ -5,6 +5,7 @@ pub use node_state::NodeType;
 use crate::internal::lock;
 use crate::internal::pyutils;
 use crate::python::from_pyobject;
+use crate::python::iterators;
 use crate::treedom;
 
 /// Base class for DOM nodes, providing tree navigation and serialization methods.
@@ -198,7 +199,7 @@ impl PyTreeDom {
         document_kind=from_pyobject::IntoFromStr(treedom::DocumentKind::Unknown),
         quirks_mode=from_pyobject::IntoFromStr(treedom::QuirksMode::Off),
     ))]
-    fn new(
+    fn __new__(
         capacity: usize,
         namespaces: Vec<(pyo3::pybacked::PyBackedStr, pyo3::pybacked::PyBackedStr)>,
         document_kind: from_pyobject::IntoFromStr<treedom::DocumentKind>,
@@ -306,6 +307,11 @@ impl PyTreeDom {
         dom.arena().len()
     }
 
+    /// Returns an iterator over all live nodes in arena storage order, including orphans.
+    fn __iter__(&self) -> iterators::PyIterator {
+        iterators::PyIterator::new(self.0.clone())
+    }
+
     /// Returns whether this `TreeDom` equals `other` in arena contents and metadata.
     fn __eq__(&self, other: &Self) -> bool {
         if std::sync::Arc::ptr_eq(&self.0, &other.0) {
@@ -321,6 +327,7 @@ impl PyTreeDom {
         !self.__eq__(other)
     }
 
+    /// Returns a formatted, tree-indented serialization of the document.
     fn __str__(&self) -> String {
         let bytes = self.root().serialize_bytes(treedom::TreeIndent::new(true), true, None);
         String::from_utf8_lossy_owned(bytes)

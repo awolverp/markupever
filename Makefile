@@ -34,14 +34,15 @@ build-prod:
 
 .PHONY: format  ## Auto-format rust and python source files
 format:
-	uv run ruff check --fix .
-	uv run ruff format .
+	$(uv-run-no-sync) ruff check --fix .
+	$(uv-run-no-sync) ruff format .
 	cargo fmt --all
 
 .PHONY: lint-python  ## Lint python source files
 lint-python:
-	uv run ruff check .
-	uv run ruff format --check .
+	$(uv-run-no-sync) ruff check .
+	$(uv-run-no-sync) ruff format --check .
+	$(uv-run-no-sync) ty check
 
 .PHONY: lint-rust  ## Lint rust source files
 lint-rust:
@@ -59,7 +60,7 @@ test-rust:
 
 .PHONY: test-python  ## Run Python tests
 test-python:
-	uv run pytest -v
+	$(uv-run-no-sync) pytest -v
 
 .PHONY: test  ## Run all tests
 test: test-rust test-python

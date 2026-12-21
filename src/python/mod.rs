@@ -2,8 +2,8 @@
 
 mod dom;
 mod from_pyobject;
+mod iterators;
 
-/// Native `markupever.dom` submodule exposing `TreeDom`, `BaseNode`, and DOM node subclasses.
 #[pyo3::pymodule(name = "dom", gil_used = false)]
 pub mod dom_module {
     #[pymodule_export]
@@ -29,4 +29,11 @@ pub mod dom_module {
 
     #[pymodule_export]
     use super::dom::PyText;
+}
+
+/// Native `markupever.iterators` submodule exposing DOM iterator types.
+#[pyo3::pymodule(name = "iterators", gil_used = false)]
+pub mod iterators_module {
+    #[pymodule_export]
+    use super::iterators::PyIterator;
 }

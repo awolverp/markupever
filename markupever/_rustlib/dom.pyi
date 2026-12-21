@@ -2,6 +2,8 @@ import typing
 
 from typing_extensions import deprecated
 
+from .iterators import Iterator
+
 __all__ = [
     "BaseNode",
     "Comment",
@@ -24,13 +26,13 @@ class BaseNode:
     """
 
     @property
-    @deprecated("Use `treedom` property instead. This will be removed in v1.0.0.")
+    @deprecated("Use `treedom` property instead. This will be removed.")
     def tree(self) -> TreeDom:
         """Owning `TreeDom` instance for this node.
 
         Note:
             Deprecated. Use the `treedom` property instead.
-            This will be removed in v1.0.0.
+            This will be removed.
         """
 
     @property
@@ -195,7 +197,7 @@ class TreeDom:
     def root(self) -> Document:
         """Root `Document` node of this DOM tree."""
 
-    @deprecated("Use `self.root.serialize_bytes()` directly instead. This will be removed in v1.0.0.")
+    @deprecated("Use `self.root.serialize_bytes()` directly instead. This will be removed.")
     def serialize_bytes(
         self,
         indent: int = ...,
@@ -222,10 +224,10 @@ class TreeDom:
 
         Note:
             Deprecated. Use `self.root.serialize_bytes()` directly instead.
-            This will be removed in v1.0.0.
+            This will be removed.
         """
 
-    @deprecated("Use `self.root.serialize()` directly instead. This will be removed in v1.0.0.")
+    @deprecated("Use `self.root.serialize()` directly instead. This will be removed.")
     def serialize(
         self,
         indent: int = ...,
@@ -252,7 +254,7 @@ class TreeDom:
 
         Note:
             Deprecated. Use `self.root.serialize()` directly instead.
-            This will be removed in v1.0.0.
+            This will be removed.
         """
 
     def live_count(self) -> int:
@@ -268,12 +270,21 @@ class TreeDom:
         Use `live_count()` to count only live nodes.
         """
 
+    def __iter__(self) -> Iterator:
+        """Returns an iterator over all live nodes in arena storage order, including orphans.
+
+        Returns:
+            An `Iterator` yielding each live node as its concrete `BaseNode` subclass.
+        """
+
     def __eq__(self, other: object) -> bool:
         """Returns whether this `TreeDom` equals `other` in arena contents and metadata."""
 
     def __ne__(self, other: object) -> bool:
         """Returns whether this `TreeDom` differs from `other`."""
 
-    def __str__(self) -> str: ...
+    def __str__(self) -> str:
+        """Returns a formatted, tree-indented serialization of the document."""
+
     def __repr__(self) -> str:
         """Returns a developer-facing string representation."""
