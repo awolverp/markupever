@@ -7,6 +7,9 @@ mod iterators;
 #[pyo3::pymodule(name = "dom", gil_used = false)]
 pub mod dom_module {
     #[pymodule_export]
+    use super::dom::PyQualName;
+
+    #[pymodule_export]
     use super::dom::PyTreeDom;
 
     #[pymodule_export]

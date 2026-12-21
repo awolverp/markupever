@@ -18,6 +18,113 @@ __all__ = [
 _DocumentKind: typing.TypeAlias = typing.Literal["unknown", "html", "xml"]
 _QuirksMode: typing.TypeAlias = typing.Literal["full", "limited", "off"]
 
+class QualName:
+    """
+    A fully qualified name (with a namespace), used to depict names of tags and attributes.
+
+    Namespaces can be used to differentiate between similar XML fragments. For example:
+
+    ```text
+    // HTML
+    <table>
+      <tr>
+        <td>Apples</td>
+        <td>Bananas</td>
+      </tr>
+    </table>
+
+    // Furniture XML
+    <table>
+      <name>African Coffee Table</name>
+      <width>80</width>
+      <length>120</length>
+    </table>
+    ```
+
+    Without XML namespaces, we can't use those two fragments in the same document
+    at the same time. However if we declare a namespace we could instead say:
+
+    ```text
+    // Furniture XML
+    <furn:table xmlns:furn="https://furniture.rs">
+      <furn:name>African Coffee Table</furn:name>
+      <furn:width>80</furn:width>
+      <furn:length>120</furn:length>
+    </furn:table>
+    ```
+
+    and bind the prefix `furn` to a different namespace.
+
+    For this reason we parse names that contain a colon in the following way:
+
+    ```text
+    <furn:table>
+       |    |
+       |    +- local name
+       |
+     prefix (when resolved gives namespace_url `https://furniture.rs`)
+    ```
+    """
+
+    def __new__(
+        cls,
+        local: str,
+        ns: str | typing.Literal["html", "xml", "xhtml", "xmlns", "xlink", "svg", "mathml", "*", ""] = "",
+        prefix: str | None = None,
+    ) -> QualName:
+        """
+        Creates a new `QualName`.
+
+        Args:
+            local: The local name.
+            ns: The namespace after resolution.
+            prefix: The prefix of qualified.
+        """
+
+    @property
+    def local(self) -> str:
+        """The local name (e.g. `table` in `<furn:table>`)."""
+
+    @property
+    def ns(self) -> str:
+        """The namespace after resolution (e.g. `https://furniture.rs` in `QualName` example)."""
+
+    @property
+    def prefix(self) -> str | None:
+        """The prefix of qualified (e.g. `furn` in `<furn:table>`).
+        Optional (since some namespaces can be empty or inferred),
+        and only useful for namespace resolution (since different prefix can still resolve to same namespace)
+        """
+
+    @deprecated("Use `QualName.copy_with` method instead. This will be removed.")
+    def copy(self) -> QualName:
+        """
+        Copies the QualName (zero-allocation).
+
+        Note:
+            Deprecated. This will be removed. Use `QualName.copy_with` method instead.
+        """
+
+    def copy_with(
+        self,
+        *,
+        local: str = ...,
+        ns: str | typing.Literal["html", "xml", "xhtml", "xmlns", "xlink", "svg", "mathml", "*", ""] = ...,
+        prefix: str | None = ...,
+    ) -> QualName:
+        """
+        Copies the QualName with the new parameters.
+        """
+
+    def __eq__(self, other: object) -> bool: ...
+    def __ne__(self, other: object) -> bool: ...
+    def __gt__(self, other: QualName | str) -> bool: ...
+    def __ge__(self, other: QualName | str) -> bool: ...
+    def __lt__(self, other: QualName | str) -> bool: ...
+    def __le__(self, other: QualName | str) -> bool: ...
+    def __repr__(self) -> str:
+        """Returns a developer-facing string representation."""
+
 class BaseNode:
     """Base class for DOM nodes, providing tree navigation and serialization methods.
 

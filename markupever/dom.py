@@ -5,6 +5,7 @@ from ._rustlib.dom import (
     Document,
     Element,
     ProcessingInstruction,
+    QualName,
     Text,
     TreeDom,
 )
@@ -16,6 +17,7 @@ __all__ = [
     "Document",
     "Element",
     "ProcessingInstruction",
+    "QualName",
     "Text",
     "TreeDom",
 ]

@@ -2,6 +2,9 @@ mod node_state;
 pub use node_state::NodeState;
 pub use node_state::NodeType;
 
+mod qualname;
+pub use qualname::PyQualName;
+
 use crate::internal::lock;
 use crate::internal::pyutils;
 use crate::python::from_pyobject;
