@@ -83,6 +83,49 @@ macro_rules! forward_connection {
 }
 
 impl NodeState {
+    /// Adds namespaces of an Element node to treedom namespaces
+    ///
+    /// Use this after creating an Element node
+    ///
+    /// # Panics
+    /// Panics if the id is out of bounds, the stamp doesn’t match, or the node has been removed.
+    fn push_new_namespaces(&self, id: indextree::NodeId) {
+        let mut dom = self.treedom.lock();
+
+        let node_data = dom.arena().get_data(id).expect(
+            "the id is out of bounds, the stamp doesn’t match, or the node has been removed",
+        );
+
+        // We need to clone NodeData because of ownership here
+        // but cloning NodeData is cheap so don't worry
+        let node_data = node_data.clone();
+
+        if let Some(element) = node_data.try_as_element_ref() {
+            if let Some(prefix) = &element.name.prefix {
+                dom.namespaces_mut().insert(prefix, &element.name.ns);
+            }
+
+            if dom.namespaces().is_empty() && !element.name.ns.is_empty() {
+                let prefix = html5ever::Prefix::from("");
+
+                dom.namespaces_mut().insert(&prefix, &element.name.ns);
+            }
+
+            // Try to detect `document_kind` from namespace when is `Unknown`
+            if dom.document_kind.is_unknown() {
+                if element.name.ns == html5ever::ns!(html) {
+                    dom.document_kind = treedom::DocumentKind::Html;
+                } else if element.name.ns == html5ever::ns!(xml)
+                    || element.name.ns == html5ever::ns!(xmlns)
+                {
+                    dom.document_kind = treedom::DocumentKind::Xml;
+                }
+            }
+        }
+    }
+}
+
+impl NodeState {
     /// Creates a new [`NodeState`] without checking node liveness or type.
     ///
     /// # Safety
@@ -189,14 +232,7 @@ impl NodeState {
                 &serializer,
                 html5ever::serialize::SerializeOpts { traversal_scope, ..Default::default() },
             ),
-            treedom::DocumentKind::Xml => xml5ever::serialize::serialize(
-                &mut buf,
-                &serializer,
-                xml5ever::serialize::SerializeOpts { traversal_scope },
-            ),
-            treedom::DocumentKind::Unknown => {
-                // TODO: warn user to specify explicitly the document_kind
-                // to prevent this fallback to xml5ever
+            treedom::DocumentKind::Xml | treedom::DocumentKind::Unknown => {
                 xml5ever::serialize::serialize(
                     &mut buf,
                     &serializer,
@@ -236,6 +272,10 @@ impl NodeState {
 
         drop(dom);
 
+        if node_type.is_element() {
+            self.push_new_namespaces(new_node_id);
+        }
+
         // SAFETY: We built the new node ourselves above
         unsafe { Ok(NodeState::new_unchecked(self.treedom.clone(), new_node_id, node_type)) }
     }
@@ -265,7 +305,6 @@ impl PartialEq for NodeState {
         left == right
     }
 }
-
 impl Eq for NodeState {}
 
 impl<'py> pyo3::IntoPyObject<'py> for NodeState {

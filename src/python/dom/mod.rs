@@ -432,6 +432,8 @@ impl PyTreeDom {
         dom.arena().live_count()
     }
 
+    // TODO: add document_kind and quirks_mode
+
     /// Returns the number of slots in the arena, including removed nodes.
     ///
     /// Removed nodes are still counted because they remain in the internal storage.
