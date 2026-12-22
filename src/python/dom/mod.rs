@@ -323,6 +323,214 @@ impl PyDocument {
 }
 
 #[pyo3::pymethods]
+impl PyDoctype {
+    /// Property (getter) for doctype name
+    #[getter]
+    fn get_name(slf: pyo3::PyRef<'_, Self>) -> pyo3::PyResult<String> {
+        let state = Self::to_inner(&slf);
+        let node_data = state.get_data()?;
+
+        match &*node_data {
+            treedom::NodeData::Doctype(x) => Ok(x.name.to_string()),
+            _ => unreachable!(),
+        }
+    }
+
+    /// Property (setter) for doctype name
+    #[setter]
+    fn set_name(slf: pyo3::PyRef<'_, Self>, val: &str) -> pyo3::PyResult<()> {
+        let state = Self::to_inner(&slf);
+        let mut node_data = state.get_data()?;
+
+        match &mut *node_data {
+            treedom::NodeData::Doctype(x) => {
+                x.name = val.into();
+            }
+            _ => unreachable!(),
+        }
+
+        Ok(())
+    }
+
+    /// Property (getter) for doctype system_id
+    #[getter]
+    fn get_system_id(slf: pyo3::PyRef<'_, Self>) -> pyo3::PyResult<String> {
+        let state = Self::to_inner(&slf);
+        let node_data = state.get_data()?;
+
+        match &*node_data {
+            treedom::NodeData::Doctype(x) => Ok(x.system_id.to_string()),
+            _ => unreachable!(),
+        }
+    }
+
+    /// Property (setter) for doctype system_id
+    #[setter]
+    fn set_system_id(slf: pyo3::PyRef<'_, Self>, val: &str) -> pyo3::PyResult<()> {
+        let state = Self::to_inner(&slf);
+        let mut node_data = state.get_data()?;
+
+        match &mut *node_data {
+            treedom::NodeData::Doctype(x) => {
+                x.system_id = val.into();
+            }
+            _ => unreachable!(),
+        }
+
+        Ok(())
+    }
+
+    /// Property (getter) for doctype public_id
+    #[getter]
+    fn get_public_id(slf: pyo3::PyRef<'_, Self>) -> pyo3::PyResult<String> {
+        let state = Self::to_inner(&slf);
+        let node_data = state.get_data()?;
+
+        match &*node_data {
+            treedom::NodeData::Doctype(x) => Ok(x.public_id.to_string()),
+            _ => unreachable!(),
+        }
+    }
+
+    /// Property (setter) for doctype public_id
+    #[setter]
+    fn set_public_id(slf: pyo3::PyRef<'_, Self>, val: &str) -> pyo3::PyResult<()> {
+        let state = Self::to_inner(&slf);
+        let mut node_data = state.get_data()?;
+
+        match &mut *node_data {
+            treedom::NodeData::Doctype(x) => {
+                x.public_id = val.into();
+            }
+            _ => unreachable!(),
+        }
+
+        Ok(())
+    }
+}
+
+#[pyo3::pymethods]
+impl PyComment {
+    /// Property (getter) for comment content
+    #[getter]
+    fn get_content(slf: pyo3::PyRef<'_, Self>) -> pyo3::PyResult<String> {
+        let state = Self::to_inner(&slf);
+        let node_data = state.get_data()?;
+
+        match &*node_data {
+            treedom::NodeData::Comment(x) => Ok(x.0.to_string()),
+            _ => unreachable!(),
+        }
+    }
+
+    /// Property (setter) for comment content
+    #[setter]
+    fn set_content(slf: pyo3::PyRef<'_, Self>, val: &str) -> pyo3::PyResult<()> {
+        let state = Self::to_inner(&slf);
+        let mut node_data = state.get_data()?;
+
+        match &mut *node_data {
+            treedom::NodeData::Comment(x) => {
+                x.0 = val.into();
+            }
+            _ => unreachable!(),
+        }
+
+        Ok(())
+    }
+}
+
+#[pyo3::pymethods]
+impl PyText {
+    /// Property (getter) for text content
+    #[getter]
+    fn get_content(slf: pyo3::PyRef<'_, Self>) -> pyo3::PyResult<String> {
+        let state = Self::to_inner(&slf);
+        let node_data = state.get_data()?;
+
+        match &*node_data {
+            treedom::NodeData::Text(x) => Ok(x.0.to_string()),
+            _ => unreachable!(),
+        }
+    }
+
+    /// Property (setter) for text content
+    #[setter]
+    fn set_content(slf: pyo3::PyRef<'_, Self>, val: &str) -> pyo3::PyResult<()> {
+        let state = Self::to_inner(&slf);
+        let mut node_data = state.get_data()?;
+
+        match &mut *node_data {
+            treedom::NodeData::Text(x) => {
+                x.0 = val.into();
+            }
+            _ => unreachable!(),
+        }
+
+        Ok(())
+    }
+}
+
+#[pyo3::pymethods]
+impl PyProcessingInstruction {
+    /// Property (getter) for processing instruction data
+    #[getter]
+    fn get_data(slf: pyo3::PyRef<'_, Self>) -> pyo3::PyResult<String> {
+        let state = Self::to_inner(&slf);
+        let node_data = state.get_data()?;
+
+        match &*node_data {
+            treedom::NodeData::ProcessingInstruction(x) => Ok(x.data.to_string()),
+            _ => unreachable!(),
+        }
+    }
+
+    /// Property (setter) for processing instruction data
+    #[setter]
+    fn set_data(slf: pyo3::PyRef<'_, Self>, val: &str) -> pyo3::PyResult<()> {
+        let state = Self::to_inner(&slf);
+        let mut node_data = state.get_data()?;
+
+        match &mut *node_data {
+            treedom::NodeData::ProcessingInstruction(x) => {
+                x.data = val.into();
+            }
+            _ => unreachable!(),
+        }
+
+        Ok(())
+    }
+
+    /// Property (getter) for processing instruction target
+    #[getter]
+    fn get_target(slf: pyo3::PyRef<'_, Self>) -> pyo3::PyResult<String> {
+        let state = Self::to_inner(&slf);
+        let node_data = state.get_data()?;
+
+        match &*node_data {
+            treedom::NodeData::ProcessingInstruction(x) => Ok(x.target.to_string()),
+            _ => unreachable!(),
+        }
+    }
+
+    /// Property (setter) for processing instruction target
+    #[setter]
+    fn set_target(slf: pyo3::PyRef<'_, Self>, val: &str) -> pyo3::PyResult<()> {
+        let state = Self::to_inner(&slf);
+        let mut node_data = state.get_data()?;
+
+        match &mut *node_data {
+            treedom::NodeData::ProcessingInstruction(x) => {
+                x.target = val.into();
+            }
+            _ => unreachable!(),
+        }
+
+        Ok(())
+    }
+}
+
+#[pyo3::pymethods]
 impl PyTreeDom {
     /// Creates an empty `TreeDom` initialized with a single `Document` root node.
     #[new]
@@ -432,7 +640,33 @@ impl PyTreeDom {
         dom.arena().live_count()
     }
 
-    // TODO: add document_kind and quirks_mode
+    /// Property (getter) for document_kind
+    #[getter]
+    fn get_document_kind(&self) -> &'static str {
+        let dom = self.0.lock();
+        dom.document_kind.into()
+    }
+
+    /// Property (setter) for document_kind
+    #[setter]
+    fn set_target(&self, val: from_pyobject::IntoFromStr<treedom::DocumentKind>) {
+        let mut dom = self.0.lock();
+        dom.document_kind = val.0;
+    }
+
+    /// Property (getter) for quirks_mode
+    #[getter]
+    fn get_quirks_mode(&self) -> &'static str {
+        let dom = self.0.lock();
+        dom.quirks_mode.into()
+    }
+
+    /// Property (setter) for quirks_mode
+    #[setter]
+    fn set_quirks_mode(&self, val: from_pyobject::IntoFromStr<treedom::QuirksMode>) {
+        let mut dom = self.0.lock();
+        dom.quirks_mode = val.0;
+    }
 
     /// Returns the number of slots in the arena, including removed nodes.
     ///

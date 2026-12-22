@@ -372,13 +372,28 @@ class Doctype(BaseNode):
     during parsing.
     """
 
+    name: str
+    """The declared document type name (e.g., `"html"`)."""
+
+    system_id: str
+    """The public identifier (e.g., `"-//W3C//DTD HTML 4.01//EN"`). Maybe empty."""
+
+    public_id: str
+    """The system identifier (e.g., `"http://www.w3.org/TR/html4/strict.dtd"`). Maybe empty."""
+
 @typing.final
 class Comment(BaseNode):
     """Textual comment node within markup (`<!-- ... -->`)."""
 
+    content: str
+    """The content"""
+
 @typing.final
 class Text(BaseNode):
     """Character data (text) node within a document."""
+
+    content: str
+    """The content"""
 
 @typing.final
 class Element(BaseNode):
@@ -388,6 +403,12 @@ class Element(BaseNode):
 class ProcessingInstruction(BaseNode):
     """Processing instruction node (`<?target data?>`)."""
 
+    data: str
+    """The instruction payload following the target."""
+
+    target: str
+    """The application target name identifying who should handle the instruction."""
+
 @typing.final
 class TreeDom:
     """Arena-backed DOM tree for HTML and XML documents.
@@ -395,6 +416,12 @@ class TreeDom:
     Stores all nodes in a contiguous arena (`indextree`) with integer node
     identifiers for cache-friendly traversal and O(1) structural edits.
     """
+
+    document_kind: _DocumentKind
+    """Document dialect (`"html"`, `"xml"`, or `"unknown"`)."""
+
+    quirks_mode: _QuirksMode
+    """HTML quirks mode (`"full"`, `"limited"`, or `"off"`)."""
 
     def __new__(
         cls,

@@ -279,6 +279,15 @@ impl NodeState {
         // SAFETY: We built the new node ourselves above
         unsafe { Ok(NodeState::new_unchecked(self.treedom.clone(), new_node_id, node_type)) }
     }
+
+    /// Returns node data. Locks the treedom to access the data (which is expensive),
+    /// so prefer other methods when possible.
+    pub fn get_data(&self) -> pyo3::PyResult<parking_lot::MappedMutexGuard<'_, treedom::NodeData>> {
+        let dom = self.treedom.lock();
+
+        parking_lot::MutexGuard::try_map(dom, |dom| dom.arena_mut().get_data_mut(self.node_id))
+            .map_err(|_| pyo3::exceptions::PyRuntimeError::new_err("the node has been removed."))
+    }
 }
 
 impl PartialEq for NodeState {
