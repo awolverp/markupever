@@ -49,7 +49,7 @@ pub struct Text(pub AtomicTendril);
 ///
 /// Stores an element's attributes in a cache-friendly, inline-allocated list
 /// alongside lazy caches for `id` and parsed CSS classes.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct ElementAttrs {
     /// Element attributes stored in insertion order.
     ///

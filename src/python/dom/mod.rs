@@ -1,4 +1,5 @@
 mod node_state;
+pub use node_state::InsertPosition;
 pub use node_state::NodeState;
 pub use node_state::NodeType;
 
@@ -20,38 +21,37 @@ use crate::treedom;
 #[repr(transparent)]
 pub struct PyBaseNode(NodeState);
 
-/// Root document node of an HTML or XML DOM tree.
-#[pyo3::pyclass(name = "Document", module = "markupever.dom", immutable_type, frozen, extends=PyBaseNode)]
-#[derive(Clone)]
-pub struct PyDocument;
+macro_rules! define_node_children {
+    ($(#[$meta:meta] $structname:ident => $pyname:literal,)+) => {
+        $(
+            #[$meta]
+            #[pyo3::pyclass(name=$pyname, module="markupever.dom", immutable_type, frozen, extends=PyBaseNode)]
+            #[derive(Clone, Copy)]
+            pub struct $structname;
 
-/// Document type declaration node (for example, `<!DOCTYPE html>`).
-///
-/// Appears at the top of an HTML document to control standards vs. quirks mode
-/// during parsing.
-#[pyo3::pyclass(name = "Doctype", module = "markupever.dom", immutable_type, frozen, extends=PyBaseNode)]
-#[derive(Clone)]
-pub struct PyDoctype;
+            impl $structname {
+                #[inline(always)]
+                #[allow(dead_code)]
+                fn to_inner<'a>(slf: &'a pyo3::PyRef<'a, Self>) -> &'a NodeState { &slf.as_super().0 }
+            }
+        )+
+    };
+}
 
-/// Textual comment node within markup (`<!-- ... -->`).
-#[pyo3::pyclass(name = "Comment", module = "markupever.dom", immutable_type, frozen, extends=PyBaseNode)]
-#[derive(Clone)]
-pub struct PyComment;
-
-/// Character data (text) node within a document.
-#[pyo3::pyclass(name = "Text", module = "markupever.dom", immutable_type, frozen, extends=PyBaseNode)]
-#[derive(Clone)]
-pub struct PyText;
-
-/// HTML, XML, SVG, or MathML element node.
-#[pyo3::pyclass(name = "Element", module = "markupever.dom", immutable_type, frozen, extends=PyBaseNode)]
-#[derive(Clone)]
-pub struct PyElement;
-
-/// Processing instruction node (`<?target data?>`).
-#[pyo3::pyclass(name = "ProcessingInstruction", module = "markupever.dom", immutable_type, frozen, extends=PyBaseNode)]
-#[derive(Clone)]
-pub struct PyProcessingInstruction;
+define_node_children!(
+    /// Root document node of an HTML or XML DOM tree.
+    PyDocument => "Document",
+    /// Document type declaration node (for example, `<!DOCTYPE html>`).
+    PyDoctype => "Doctype",
+    /// Textual comment node within markup (`<!-- ... -->`).
+    PyComment => "Comment",
+    /// Character data (text) node within a document.
+    PyText => "Text",
+    /// HTML, XML, SVG, or MathML element node.
+    PyElement => "Element",
+    /// Processing instruction node (`<?target data?>`).
+    PyProcessingInstruction => "ProcessingInstruction",
+);
 
 /// Arena-backed DOM tree for HTML and XML documents.
 ///
@@ -188,6 +188,137 @@ impl PyBaseNode {
             Some(x) => x.python_repr().into_string(),
             None => "BaseNode(<no data - freed>)".to_string(),
         }
+    }
+}
+
+macro_rules! validate_position {
+    ($position:expr, $valid:pat) => {
+        if !matches!($position, $valid) {
+            return Err(pyo3::exceptions::PyValueError::new_err(
+                "This ordering value is not acceptable for this type.",
+            ));
+        } else {
+            $position
+        }
+    };
+}
+
+#[pyo3::pymethods]
+impl PyDocument {
+    /// Create and connect a `Doctype` to this node depends on `position` value.
+    #[pyo3(signature=(
+        name,
+        public_id="",
+        system_id="",
+        *,
+        position=from_pyobject::IntoFromStr(InsertPosition::Append)
+    ))]
+    fn create_doctype(
+        slf: pyo3::PyRef<'_, Self>,
+        name: &str,
+        public_id: &str,
+        system_id: &str,
+        position: from_pyobject::IntoFromStr<InsertPosition>,
+    ) -> pyo3::PyResult<NodeState> {
+        let state = Self::to_inner(&slf);
+
+        state.create_node(
+            treedom::Doctype {
+                name: name.into(),
+                public_id: public_id.into(),
+                system_id: system_id.into(),
+            },
+            validate_position!(position.0, InsertPosition::Append | InsertPosition::Prepend),
+        )
+    }
+
+    /// Create and connect a `Comment` to this node depends on `position` value.
+    #[pyo3(signature=(
+        content,
+        *,
+        position=from_pyobject::IntoFromStr(InsertPosition::Append)
+    ))]
+    fn create_comment(
+        slf: pyo3::PyRef<'_, Self>,
+        content: &str,
+        position: from_pyobject::IntoFromStr<InsertPosition>,
+    ) -> pyo3::PyResult<NodeState> {
+        let state = Self::to_inner(&slf);
+
+        state.create_node(
+            treedom::Comment(content.into()),
+            validate_position!(position.0, InsertPosition::Append | InsertPosition::Prepend),
+        )
+    }
+
+    /// Create and connect a `Text` to this node depends on `position` value.
+    #[pyo3(signature=(
+        content,
+        *,
+        position=from_pyobject::IntoFromStr(InsertPosition::Append)
+    ))]
+    fn create_text(
+        slf: pyo3::PyRef<'_, Self>,
+        content: &str,
+        position: from_pyobject::IntoFromStr<InsertPosition>,
+    ) -> pyo3::PyResult<NodeState> {
+        let state = Self::to_inner(&slf);
+
+        state.create_node(
+            treedom::Text(content.into()),
+            validate_position!(position.0, InsertPosition::Append | InsertPosition::Prepend),
+        )
+    }
+
+    /// Create and connect a `Element` to this node depends on `position` value.
+    #[pyo3(signature=(
+        name,
+        attrs=from_pyobject::IntoElementAttrs(treedom::ElementAttrs::default()),
+        template=false,
+        mathml_annotation_xml_integration_point=false,
+        *,
+        position=from_pyobject::IntoFromStr(InsertPosition::Append)
+    ))]
+    fn create_element(
+        slf: pyo3::PyRef<'_, Self>,
+        name: from_pyobject::IntoQualName,
+        attrs: from_pyobject::IntoElementAttrs,
+        template: bool,
+        mathml_annotation_xml_integration_point: bool,
+        position: from_pyobject::IntoFromStr<InsertPosition>,
+    ) -> pyo3::PyResult<NodeState> {
+        let state = Self::to_inner(&slf);
+
+        state.create_node(
+            treedom::Element {
+                name: name.0,
+                attrs: attrs.0,
+                template,
+                mathml_annotation_xml_integration_point,
+            },
+            validate_position!(position.0, InsertPosition::Append | InsertPosition::Prepend),
+        )
+    }
+
+    /// Create and connect a `ProcessingInstruction` to this node depends on `position` value.
+    #[pyo3(signature=(
+        data,
+        target,
+        *,
+        position=from_pyobject::IntoFromStr(InsertPosition::Append)
+    ))]
+    fn create_processing_instruction(
+        slf: pyo3::PyRef<'_, Self>,
+        data: &str,
+        target: &str,
+        position: from_pyobject::IntoFromStr<InsertPosition>,
+    ) -> pyo3::PyResult<NodeState> {
+        let state = Self::to_inner(&slf);
+
+        state.create_node(
+            treedom::ProcessingInstruction { data: data.into(), target: target.into() },
+            validate_position!(position.0, InsertPosition::Append | InsertPosition::Prepend),
+        )
     }
 }
 

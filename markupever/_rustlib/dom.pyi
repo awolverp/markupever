@@ -18,6 +18,14 @@ __all__ = [
 _DocumentKind: typing.TypeAlias = typing.Literal["unknown", "html", "xml"]
 _QuirksMode: typing.TypeAlias = typing.Literal["full", "limited", "off"]
 
+_IntoQualName: typing.TypeAlias = QualName | str
+_IntoElementAttrs: typing.TypeAlias = (
+    list[tuple[_IntoQualName, str] | list[str]]
+    | tuple[tuple[_IntoQualName, str] | list[str], ...]
+    | set[tuple[_IntoQualName, str] | list[str]]
+    | dict[_IntoQualName, str]
+)
+
 class QualName:
     """
     A fully qualified name (with a namespace), used to depict names of tags and attributes.
@@ -118,10 +126,10 @@ class QualName:
 
     def __eq__(self, other: object) -> bool: ...
     def __ne__(self, other: object) -> bool: ...
-    def __gt__(self, other: QualName | str) -> bool: ...
-    def __ge__(self, other: QualName | str) -> bool: ...
-    def __lt__(self, other: QualName | str) -> bool: ...
-    def __le__(self, other: QualName | str) -> bool: ...
+    def __gt__(self, other: _IntoQualName) -> bool: ...
+    def __ge__(self, other: _IntoQualName) -> bool: ...
+    def __lt__(self, other: _IntoQualName) -> bool: ...
+    def __le__(self, other: _IntoQualName) -> bool: ...
     def __repr__(self) -> str:
         """Returns a developer-facing string representation."""
 
@@ -236,6 +244,125 @@ class BaseNode:
 @typing.final
 class Document(BaseNode):
     """Root document node of an HTML or XML DOM tree."""
+
+    def create_doctype(
+        self,
+        name: str,
+        public_id: str = "",
+        system_id: str = "",
+        *,
+        position: typing.Literal["append", "prepend"] | str = "append",
+    ) -> Doctype:
+        """
+        Creates and connects a `Doctype` to this node depends on `position` value.
+
+        Args:
+            name: The declared document type name (e.g., `"html"`).
+            public_id: The public identifier (e.g., `"-//W3C//DTD HTML 4.01//EN"`), or empty to omit.
+            system_id: The system identifier (e.g., `"http://www.w3.org/TR/html4/strict.dtd"`), or empty to omit.
+
+        Returns:
+            The created `Doctype` node.
+
+        Raises:
+            ValueError: If `position` is not a recognized dialect name.
+            TypeError: If `position` is neither a `str` nor `None`.
+            RuntimeError: If `self` has been removed or is no longer present in the treedom.
+        """
+
+    def create_comment(
+        self,
+        content: str,
+        *,
+        position: typing.Literal["append", "prepend"] | str = "append",
+    ) -> Comment:
+        """
+        Creates and connects a `Comment` to this node depends on `position` value.
+
+        Args:
+            content: The comment content.
+
+        Returns:
+            The created `Comment` node.
+
+        Raises:
+            ValueError: If `position` is not a recognized dialect name.
+            TypeError: If `position` is neither a `str` nor `None`.
+            RuntimeError: If `self` has been removed or is no longer present in the treedom.
+        """
+
+    def create_text(
+        self,
+        content: str,
+        *,
+        position: typing.Literal["append", "prepend"] | str = "append",
+    ) -> Text:
+        """
+        Creates and connects a `Text` to this node depends on `position` value.
+
+        Args:
+            content: The text content.
+
+        Returns:
+            The created `Text` node.
+
+        Raises:
+            ValueError: If `position` is not a recognized dialect name.
+            TypeError: If `position` is neither a `str` nor `None`.
+            RuntimeError: If `self` has been removed or is no longer present in the treedom.
+        """
+
+    def create_element(
+        self,
+        name: _IntoQualName,
+        attrs: _IntoElementAttrs,
+        template: bool,
+        mathml_annotation_xml_integration_point: bool,
+        *,
+        position: typing.Literal["append", "prepend"] | str = "append",
+    ) -> Element:
+        """
+        Creates and connects a `Element` to this node depends on `position` value.
+
+        Args:
+            name: The qualified tag name (namespace, optional prefix, and local name).
+            attrs: The element's attributes.
+            template: Whether this element is an HTML `<template>` element with template contents.
+            mathml_annotation_xml_integration_point:
+                Whether this element is a MathML `<annotation-xml>` HTML integration point, as
+                defined by the HTML5 parsing specification.
+
+        Returns:
+            The created `ProcessingInstruction` node.
+
+        Raises:
+            ValueError: If `position` is not a recognized dialect name.
+            TypeError: If `position` is neither a `str` nor `None`.
+            RuntimeError: If `self` has been removed or is no longer present in the treedom.
+        """
+
+    def create_processing_instruction(
+        self,
+        data: str,
+        target: str,
+        *,
+        position: typing.Literal["append", "prepend"] | str = "append",
+    ) -> ProcessingInstruction:
+        """
+        Creates and connects a `ProcessingInstruction` to this node depends on `position` value.
+
+        Args:
+            data: The instruction payload following the target.
+            target: The application target name identifying who should handle the instruction.
+
+        Returns:
+            The created `ProcessingInstruction` node.
+
+        Raises:
+            ValueError: If `position` is not a recognized dialect name.
+            TypeError: If `position` is neither a `str` nor `None`.
+            RuntimeError: If `self` has been removed or is no longer present in the treedom.
+        """
 
 @typing.final
 class Doctype(BaseNode):

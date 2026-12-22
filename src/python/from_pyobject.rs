@@ -1,6 +1,7 @@
 //! Custom PyO3 [`FromPyObject`] extractors.
 
 use crate::internal::pyutils;
+use crate::treedom;
 
 /// Extracts a Python `str` (including `str` subclasses such as `StrEnum`) and parses it via [`std::str::FromStr`].
 ///
@@ -21,6 +22,19 @@ pub enum Maybe<T> {
 /// QualName extraction from Python. Both `str` and `QualName` are acceptable.
 #[repr(transparent)]
 pub struct IntoQualName(pub html5ever::QualName);
+
+/// Element attributes extraction from Python.
+///
+/// Accepts a `dict` mapping `QualName | str` to `str`, or a `list`, `tuple`, or `set`
+/// of `(QualName | str, str)` pairs (represented as 2-element `tuple` or `list` items).
+#[repr(transparent)]
+pub struct IntoElementAttrs(pub treedom::ElementAttrs);
+
+impl<T: std::str::FromStr + Default> Default for IntoFromStr<T> {
+    fn default() -> Self {
+        Self(T::default())
+    }
+}
 
 impl<'a, 'py, T: std::str::FromStr> pyo3::FromPyObject<'a, 'py> for IntoFromStr<T> {
     type Error = pyo3::PyErr;
@@ -84,5 +98,123 @@ impl<'a, 'py> pyo3::FromPyObject<'a, 'py> for IntoQualName {
                 pyutils::get_type_name(obj.py(), ptr)
             )))
         }
+    }
+}
+
+/// Extracts a Python `str` (including `str` subclasses such as `StrEnum`) into an [`treedom::AtomicTendril`].
+#[inline]
+fn extract_atomic_tendril(
+    obj: pyo3::prelude::Borrowed<'_, '_, pyo3::PyAny>,
+) -> pyo3::PyResult<treedom::AtomicTendril> {
+    let ptr = obj.as_ptr();
+
+    unsafe {
+        // SAFETY: `ptr` is a live borrowed `PyObject`.
+        if pyo3::ffi::PyUnicode_Check(ptr) != 0 {
+            let raw = pyutils::borrow_py_str_buffer(obj.py(), ptr)?;
+            return Ok(treedom::AtomicTendril::from(raw));
+        }
+
+        Err(pyo3::exceptions::PyTypeError::new_err(format!(
+            "expected str, got {}",
+            pyutils::get_type_name(obj.py(), ptr)
+        )))
+    }
+}
+
+/// Extracts a `(QualName, treedom::AtomicTendril)` attribute pair from a 2-element Python `tuple` or `list`.
+fn extract_attr_pair<'py>(
+    item: pyo3::prelude::Borrowed<'_, 'py, pyo3::PyAny>,
+) -> pyo3::PyResult<(html5ever::QualName, treedom::AtomicTendril)> {
+    let (key, value) = {
+        if let Ok(tuple) = item.cast::<pyo3::types::PyTuple>() {
+            // extract from tuple[str, str]
+            use pyo3::types::PyTupleMethods;
+
+            let len = tuple.len();
+            if len != 2 {
+                return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                    "expected attribute pair of length 2, got tuple of length {len}"
+                )));
+            }
+
+            (tuple.get_item(0)?, tuple.get_item(1)?)
+        } else if let Ok(list) = item.cast::<pyo3::types::PyList>() {
+            // extract from list[str]
+            use pyo3::types::PyListMethods;
+
+            let len = list.len();
+            if len != 2 {
+                return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                    "expected attribute pair of length 2, got list of length {len}"
+                )));
+            }
+            (list.get_item(0)?, list.get_item(1)?)
+        } else {
+            return Err(pyo3::exceptions::PyTypeError::new_err(format!(
+                "expected (name, value) tuple or list, got {}",
+                unsafe { pyutils::get_type_name(item.py(), item.as_ptr()) }
+            )));
+        }
+    };
+
+    let name = <IntoQualName as pyo3::FromPyObject>::extract(key.as_borrowed())?.0;
+    let val = extract_atomic_tendril(value.as_borrowed())?;
+    Ok((name, val))
+}
+
+/// Collects `(name, value)` attribute pairs from a Python container iterator into [`treedom::ElementAttrs`].
+#[inline]
+fn collect_attr_pairs<'py>(
+    len: usize,
+    iter: impl Iterator<Item = pyo3::Bound<'py, pyo3::PyAny>>,
+) -> pyo3::PyResult<treedom::ElementAttrs> {
+    let mut attrs = Vec::with_capacity(len);
+    for item in iter {
+        attrs.push(extract_attr_pair(item.as_borrowed())?);
+    }
+    Ok(treedom::ElementAttrs::new(attrs))
+}
+
+impl<'a, 'py> pyo3::FromPyObject<'a, 'py> for IntoElementAttrs {
+    type Error = pyo3::PyErr;
+
+    fn extract(obj: pyo3::prelude::Borrowed<'a, 'py, pyo3::PyAny>) -> Result<Self, Self::Error> {
+        if let Ok(dict) = obj.cast::<pyo3::types::PyDict>() {
+            use pyo3::types::PyDictMethods;
+
+            let mut attrs = Vec::with_capacity(dict.len());
+
+            for (key, value) in dict.iter() {
+                let name = IntoQualName::extract(key.as_borrowed())?.0;
+                let val = extract_atomic_tendril(value.as_borrowed())?;
+                attrs.push((name, val));
+            }
+
+            return Ok(Self(treedom::ElementAttrs::new(attrs)));
+        }
+
+        if let Ok(list) = obj.cast::<pyo3::types::PyList>() {
+            use pyo3::types::PyListMethods;
+
+            return collect_attr_pairs(list.len(), list.iter()).map(Self);
+        }
+
+        if let Ok(tuple) = obj.cast::<pyo3::types::PyTuple>() {
+            use pyo3::types::PyTupleMethods;
+
+            return collect_attr_pairs(tuple.len(), tuple.iter()).map(Self);
+        }
+
+        if let Ok(set) = obj.cast::<pyo3::types::PySet>() {
+            use pyo3::types::PySetMethods;
+
+            return collect_attr_pairs(set.len(), set.iter()).map(Self);
+        }
+
+        Err(pyo3::exceptions::PyTypeError::new_err(format!(
+            "expected dict, list, tuple, or set, got {}",
+            unsafe { pyutils::get_type_name(obj.py(), obj.as_ptr()) }
+        )))
     }
 }

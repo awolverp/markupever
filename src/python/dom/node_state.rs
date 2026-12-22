@@ -31,6 +31,24 @@ pub struct NodeState {
     pub(super) node_type: NodeType,
 }
 
+#[derive(Debug, Clone, Copy, Default, strum::EnumString)]
+#[strum(ascii_case_insensitive)]
+pub enum InsertPosition {
+    /// Add the node as the `last_child`.
+    #[strum(serialize = "append")]
+    #[default]
+    Append,
+    /// Add the node as the `first_child`.
+    #[strum(serialize = "prepend")]
+    Prepend,
+    /// Add the node as the `next_sibling`.
+    #[strum(serialize = "after")]
+    After,
+    /// Add the node as the `prev_sibling`.
+    #[strum(serialize = "before")]
+    Before,
+}
+
 impl NodeType {
     /// Maps a [`treedom::NodeData`] value to its corresponding [`NodeType`].
     #[inline(always)]
@@ -188,6 +206,38 @@ impl NodeState {
         };
 
         buf
+    }
+
+    /// Create and connect a new node to this node depends on `position` value.
+    pub fn create_node<D: Into<treedom::NodeData>>(
+        &self,
+        node_data: D,
+        position: InsertPosition,
+    ) -> pyo3::PyResult<NodeState> {
+        let mut dom = self.treedom.lock();
+
+        if self.node_id.is_removed(dom.arena()) {
+            return Err(pyo3::exceptions::PyRuntimeError::new_err(
+                "This node has been removed or is no longer present in the treedom",
+            ));
+        }
+
+        let node_data: treedom::NodeData = node_data.into();
+        let node_type = NodeType::new(&node_data);
+
+        assert!(!matches!(node_type, NodeType::Document));
+
+        let new_node_id = match position {
+            InsertPosition::Append => self.node_id.append_value(node_data, dom.arena_mut()),
+            InsertPosition::Prepend => self.node_id.prepend_value(node_data, dom.arena_mut()),
+            InsertPosition::After => self.node_id.insert_after_value(node_data, dom.arena_mut()),
+            InsertPosition::Before => self.node_id.insert_before_value(node_data, dom.arena_mut()),
+        };
+
+        drop(dom);
+
+        // SAFETY: We built the new node ourselves above
+        unsafe { Ok(NodeState::new_unchecked(self.treedom.clone(), new_node_id, node_type)) }
     }
 }
 
