@@ -182,6 +182,82 @@ mod node {
         let different = ElementAttrs::new([attr(html5ever::ns!(), "id", "other")]);
         assert_ne!(cached, different);
     }
+
+    #[test]
+    fn element_attrs_len_contains_insert_remove_clear() {
+        let mut attrs = ElementAttrs::default();
+        assert_eq!(attrs.len(), 0);
+        assert!(attrs.is_empty());
+
+        let q_id = html5ever::QualName::new(None, html5ever::ns!(), html5ever::local_name!("id"));
+        let q_xml_id_p1 = html5ever::QualName::new(
+            Some(html5ever::Prefix::from("xml")),
+            html5ever::ns!(xml),
+            html5ever::local_name!("id"),
+        );
+        let q_xml_id_p2 = html5ever::QualName::new(
+            Some(html5ever::Prefix::from("x")),
+            html5ever::ns!(xml),
+            html5ever::local_name!("id"),
+        );
+        let q_class =
+            html5ever::QualName::new(None, html5ever::ns!(), html5ever::local_name!("class"));
+        let q_data =
+            html5ever::QualName::new(None, html5ever::ns!(), html5ever::LocalName::from("data-x"));
+
+        // Prime negative caches before inserting.
+        assert_eq!(attrs.get_id(), None);
+        assert!(attrs.get_classes().is_empty());
+
+        assert_eq!(attrs.insert(q_data.clone(), "v".into()), None);
+        assert_eq!(attrs.insert(q_xml_id_p1.clone(), "xml-1".into()), None);
+        assert_eq!(attrs.insert(q_class.clone(), "a b".into()), None);
+        assert_eq!(attrs.len(), 3);
+        assert!(attrs.contains(&q_xml_id_p2));
+        assert_eq!(attrs.get_id(), Some("xml-1"));
+        assert_eq!(attrs.get_classes().iter().map(|c| &**c).collect::<Vec<_>>(), vec!["a", "b"]);
+
+        // Replacing an existing expanded name updates both prefix and value and invalidates class cache.
+        assert_eq!(attrs.insert(q_xml_id_p2.clone(), "xml-2".into()).as_deref(), Some("xml-1"));
+        assert_eq!(attrs.len(), 3);
+        assert_eq!(attrs.get_id(), Some("xml-2"));
+        let stored_prefix = attrs
+            .iter()
+            .find(|(k, _)| k.local == q_xml_id_p2.local && k.ns == q_xml_id_p2.ns)
+            .unwrap()
+            .0
+            .prefix
+            .as_deref();
+        assert_eq!(stored_prefix, Some("x"));
+
+        assert_eq!(attrs.insert(q_class.clone(), "c".into()).as_deref(), Some("a b"));
+        assert_eq!(attrs.get_classes().iter().map(|c| &**c).collect::<Vec<_>>(), vec!["c"]);
+
+        // Inserting unnamespaced `id` overrides `xml:id` in cache.
+        assert_eq!(attrs.insert(q_id.clone(), "html-id".into()), None);
+        assert_eq!(attrs.get_id(), Some("html-id"));
+
+        // Removing an attribute before `id` shifts indices; cache must invalidate cleanly.
+        assert_eq!(attrs.remove(&q_data).as_deref(), Some("v"));
+        assert_eq!(attrs.get_id(), Some("html-id"));
+        assert_eq!(attrs.remove(&q_data), None);
+
+        // Removing unnamespaced `id` falls back to `xml:id`.
+        assert_eq!(attrs.remove(&q_id).as_deref(), Some("html-id"));
+        assert_eq!(attrs.get_id(), Some("xml-2"));
+
+        // Removing `class` clears the class cache.
+        assert_eq!(attrs.remove(&q_class).as_deref(), Some("c"));
+        assert!(attrs.get_classes().is_empty());
+
+        // `clear()` empties storage and invalidates caches.
+        attrs.clear();
+        assert_eq!(attrs.len(), 0);
+        assert!(attrs.is_empty());
+        assert!(!attrs.contains(&q_xml_id_p1));
+        assert_eq!(attrs.get_id(), None);
+        assert!(attrs.get_classes().is_empty());
+    }
 }
 
 mod namespaces {

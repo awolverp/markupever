@@ -125,6 +125,17 @@ pub struct ElementAttrs {
     classes_cache: cell::OnceCell<Box<[html5ever::LocalName]>>,
 }
 
+#[inline(always)]
+fn is_id_attr(name: &html5ever::QualName) -> bool {
+    name.local == html5ever::local_name!("id")
+        && (name.ns == html5ever::ns!() || name.ns == html5ever::ns!(xml))
+}
+
+#[inline(always)]
+fn is_class_attr(name: &html5ever::QualName) -> bool {
+    name.local == html5ever::local_name!("class") && name.ns == html5ever::ns!()
+}
+
 impl ElementAttrs {
     /// Creates a new `ElementAttrs`.
     ///
@@ -136,6 +147,12 @@ impl ElementAttrs {
         this
     }
 
+    /// Returns the number of attributes.
+    #[inline]
+    pub fn len(&self) -> usize {
+        self.attrs.len()
+    }
+
     /// Returns true if there are no attributes.
     #[inline]
     pub fn is_empty(&self) -> bool {
@@ -143,7 +160,7 @@ impl ElementAttrs {
     }
 
     #[inline]
-    fn contains_name(&self, name: &html5ever::QualName) -> bool {
+    pub fn contains(&self, name: &html5ever::QualName) -> bool {
         // Compare `local` before `ns`: nearly all HTML attributes share `ns!()`,
         // so checking `local` first rejects mismatches on the first comparison.
         self.attrs.iter().any(|(k, _)| k.local == name.local && k.ns == name.ns)
@@ -163,14 +180,10 @@ impl ElementAttrs {
         let mut classes_dirty = false;
 
         for (name, value) in attrs {
-            if !self.contains_name(&name) {
-                if name.local == html5ever::local_name!("id")
-                    && (name.ns == html5ever::ns!() || name.ns == html5ever::ns!(xml))
-                {
+            if !self.contains(&name) {
+                if is_id_attr(&name) {
                     id_dirty = true;
-                } else if name.local == html5ever::local_name!("class")
-                    && name.ns == html5ever::ns!()
-                {
+                } else if is_class_attr(&name) {
                     classes_dirty = true;
                 }
 
@@ -186,6 +199,58 @@ impl ElementAttrs {
         }
     }
 
+    /// Sets `name` to `value`, replacing the existing `(name, value)` entry
+    /// (including prefix) if an attribute with the same expanded name exists.
+    ///
+    /// Returns the previous attribute value, if any.
+    pub fn insert(
+        &mut self,
+        name: html5ever::QualName,
+        value: AtomicTendril,
+    ) -> Option<AtomicTendril> {
+        if let Some(existing) =
+            self.attrs.iter_mut().find(|(k, _)| k.local == name.local && k.ns == name.ns)
+        {
+            if is_class_attr(&name) {
+                self.classes_cache.take();
+            }
+            let (_, old_val) = std::mem::replace(existing, (name, value));
+            return Some(old_val);
+        }
+
+        if is_id_attr(&name) {
+            self.id_cache.invalidate();
+        } else if is_class_attr(&name) {
+            self.classes_cache.take();
+        }
+
+        self.attrs.push((name, value));
+        None
+    }
+
+    /// Removes the attribute with the same expanded name as `name`, returning
+    /// its value if it was present.
+    pub fn remove(&mut self, name: &html5ever::QualName) -> Option<AtomicTendril> {
+        let idx = self.attrs.iter().position(|(k, _)| k.local == name.local && k.ns == name.ns)?;
+        let (removed_name, removed_val) = self.attrs.remove(idx);
+
+        // Removing any entry can shift the slot index cached in `id_cache`.
+        self.id_cache.invalidate();
+        if is_class_attr(&removed_name) {
+            self.classes_cache.take();
+        }
+
+        Some(removed_val)
+    }
+
+    /// Removes all attributes and invalidates cached `id` and `class` entries.
+    #[inline]
+    pub fn clear(&mut self) {
+        self.attrs.clear();
+        self.id_cache.invalidate();
+        self.classes_cache.take();
+    }
+
     /// Replaces all attributes, reusing the existing allocation when possible.
     ///
     /// Duplicates are handled as in [`ElementAttrs::new`].
@@ -193,9 +258,7 @@ impl ElementAttrs {
         &mut self,
         attrs: impl IntoIterator<Item = (html5ever::QualName, AtomicTendril)>,
     ) {
-        self.attrs.clear();
-        self.id_cache.invalidate();
-        self.classes_cache.take();
+        self.clear();
         self.extend_if_missing(attrs);
     }
 
@@ -254,9 +317,7 @@ impl ElementAttrs {
         }
 
         self.classes_cache.get_or_init(|| {
-            let Some((_, value)) = self.attrs.iter().find(|(name, _)| {
-                name.local == html5ever::local_name!("class") && name.ns == html5ever::ns!()
-            }) else {
+            let Some((_, value)) = self.attrs.iter().find(|(name, _)| is_class_attr(name)) else {
                 return Box::default();
             };
 

@@ -10,6 +10,7 @@ __all__ = [
     "Doctype",
     "Document",
     "Element",
+    "ElementAttrs",
     "ProcessingInstruction",
     "Text",
     "TreeDom",
@@ -20,11 +21,13 @@ _QuirksMode: typing.TypeAlias = typing.Literal["full", "limited", "off"]
 
 _IntoQualName: typing.TypeAlias = QualName | str
 _IntoElementAttrs: typing.TypeAlias = (
-    list[tuple[_IntoQualName, str] | list[str]]
+    ElementAttrs
+    | list[tuple[_IntoQualName, str] | list[str]]
     | tuple[tuple[_IntoQualName, str] | list[str], ...]
     | set[tuple[_IntoQualName, str] | list[str]]
     | dict[_IntoQualName, str]
 )
+_T = typing.TypeVar("_T")
 
 class QualName:
     """
@@ -397,6 +400,67 @@ class Text(BaseNode):
     """The content"""
 
 @typing.final
+class ElementAttrs:
+    """Dict-like live view over an `Element`'s deduplicated attributes.
+
+    Attribute names are unique by expanded name (namespace URI and local name);
+    the prefix is ignored during lookups, updates, and removals.
+    """
+
+    def __new__(cls, element: Element) -> ElementAttrs:
+        """Creates a live `ElementAttrs` view bound to `element`."""
+
+    @typing.overload
+    def get(self, key: _IntoQualName, default: None = None) -> str | None: ...
+    @typing.overload
+    def get(self, key: _IntoQualName, default: _T) -> str | _T: ...
+    def get(self, key: _IntoQualName, default: typing.Any = None) -> typing.Any:
+        """Returns the value for `key` if present, otherwise `default`."""
+
+    @typing.overload
+    def pop(self, key: _IntoQualName) -> str: ...
+    @typing.overload
+    def pop(self, key: _IntoQualName, default: _T) -> str | _T: ...
+    def pop(self, key: _IntoQualName, default: typing.Any = ...) -> typing.Any:
+        """Removes `key` and returns its value, or returns `default` if provided.
+
+        Raises:
+            KeyError: If `key` is absent and no `default` was given.
+            RuntimeError: If the owning element has been removed.
+        """
+
+    def clear(self) -> None:
+        """Removes all attributes from the element.
+
+        Raises:
+            RuntimeError: If the owning element has been removed.
+        """
+
+    def to_dict(self) -> dict[QualName, str]:
+        """Returns a shallow copy of the attributes as a `dict[QualName, str]` in insertion order."""
+
+    def __len__(self) -> int:
+        """Returns the number of attributes on the element."""
+
+    def __getitem__(self, key: _IntoQualName) -> str:
+        """Returns the value of attribute `key`, raising `KeyError` if absent."""
+
+    def __setitem__(self, key: _IntoQualName, value: str) -> None:
+        """Sets attribute `key` to `value`, replacing any existing entry with the same expanded name."""
+
+    def __delitem__(self, key: _IntoQualName) -> None:
+        """Deletes attribute `key`, raising `KeyError` if absent."""
+
+    def __contains__(self, key: _IntoQualName) -> bool:
+        """Returns whether an attribute with the same expanded name as `key` exists."""
+
+    def __iter__(self) -> typing.Iterator[QualName]:
+        """Returns an iterator over the attribute `QualName` keys in insertion order."""
+
+    def __repr__(self) -> str:
+        """Returns a developer-facing string representation."""
+
+@typing.final
 class Element(BaseNode):
     """HTML, XML, SVG, or MathML element node."""
 
@@ -406,6 +470,12 @@ class Element(BaseNode):
 
     @name.setter
     def name(self, value: _IntoQualName) -> None: ...
+    @property
+    def attrs(self) -> ElementAttrs:
+        """Live dict-like view over this element's attributes."""
+
+    @attrs.setter
+    def attrs(self, value: _IntoElementAttrs) -> None: ...
 
     template: bool
     """Whether this element is an HTML `<template>` element with template contents."""

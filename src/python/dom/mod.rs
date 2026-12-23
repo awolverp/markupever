@@ -6,6 +6,9 @@ pub use node_state::NodeType;
 mod qualname;
 pub use qualname::PyQualName;
 
+mod element_attrs;
+pub use element_attrs::PyElementAttrs;
+
 use crate::internal::lock;
 use crate::internal::pyutils;
 use crate::python::from_pyobject;
@@ -530,6 +533,31 @@ impl PyElement {
                 dom.namespaces_mut().remove_binding(prefix, &old_ns);
             }
             node_state::register_element_namespace(&mut dom, new_prefix.as_ref(), &new_ns);
+        }
+
+        Ok(())
+    }
+
+    /// Property (getter) returning a live dict-like view over this element's attributes.
+    #[getter]
+    fn get_attrs(slf: pyo3::PyRef<'_, Self>) -> PyElementAttrs {
+        PyElementAttrs(Self::to_inner(&slf).clone())
+    }
+
+    /// Property (setter) replacing all attributes on this element.
+    #[setter]
+    fn set_attrs(
+        slf: pyo3::PyRef<'_, Self>,
+        val: from_pyobject::IntoElementAttrs,
+    ) -> pyo3::PyResult<()> {
+        let state = Self::to_inner(&slf);
+        let mut node_data = state.get_data()?;
+
+        match &mut *node_data {
+            treedom::NodeData::Element(x) => {
+                *x.attrs = val.0;
+            }
+            _ => unreachable!(),
         }
 
         Ok(())

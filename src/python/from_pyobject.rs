@@ -25,8 +25,8 @@ pub struct IntoQualName(pub html5ever::QualName);
 
 /// Element attributes extraction from Python.
 ///
-/// Accepts a `dict` mapping `QualName | str` to `str`, or a `list`, `tuple`, or `set`
-/// of `(QualName | str, str)` pairs (represented as 2-element `tuple` or `list` items).
+/// Accepts an `ElementAttrs`, a `dict` mapping `QualName | str` to `str`, or a `list`, `tuple`,
+/// or `set` of `(QualName | str, str)` pairs (represented as 2-element `tuple` or `list` items).
 #[repr(transparent)]
 pub struct IntoElementAttrs(pub treedom::ElementAttrs);
 
@@ -180,6 +180,14 @@ impl<'a, 'py> pyo3::FromPyObject<'a, 'py> for IntoElementAttrs {
     type Error = pyo3::PyErr;
 
     fn extract(obj: pyo3::prelude::Borrowed<'a, 'py, pyo3::PyAny>) -> Result<Self, Self::Error> {
+        if let Ok(attrs) = obj.cast::<super::dom::PyElementAttrs>() {
+            let node_data = attrs.get().0.get_data()?;
+            return match &*node_data {
+                treedom::NodeData::Element(el) => Ok(Self((*el.attrs).clone())),
+                _ => unreachable!(),
+            };
+        }
+
         if let Ok(dict) = obj.cast::<pyo3::types::PyDict>() {
             use pyo3::types::PyDictMethods;
 

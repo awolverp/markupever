@@ -73,7 +73,11 @@ pub unsafe fn get_type_name(py: pyo3::Python<'_>, obj: *mut pyo3::ffi::PyObject)
 /// we can directly convert everything into *PyDict*.
 ///
 /// # Safety
-/// The items returned by the iterator must be non-null *borrowed* pointers, not owned.
+/// Each pointer returned by the iterator must be either null or an *owned*
+/// reference to a valid Python object.
+///
+/// On error, iteration stops and unconsumed items are not released. The
+/// iterator should therefore create owned references lazily, in `next()`.
 #[inline]
 pub unsafe fn iterator_to_dict<'py, I>(
     py: pyo3::Python<'py>,
@@ -91,14 +95,26 @@ where
         match item {
             Ok((key, val)) => {
                 if key.is_null() || val.is_null() {
+                    // XDECREF is null-safe: releases whichever one is non-null.
+                    pyo3::ffi::Py_XDECREF(key);
+                    pyo3::ffi::Py_XDECREF(val);
                     pyo3::ffi::Py_DECREF(dict);
-                    return Err(pyo3::exceptions::PyRuntimeError::new_err(
-                        "null PyObject pointer in dict iterator",
-                    ));
+                    return Err(pyo3::PyErr::take(py).unwrap_or_else(|| {
+                        pyo3::exceptions::PyRuntimeError::new_err(
+                            "null PyObject pointer in dict iterator",
+                        )
+                    }));
                 }
 
-                if pyo3::ffi::PyDict_SetItem(dict, key, val) == -1 {
-                    let err = pyo3::PyErr::fetch(py);
+                let status = pyo3::ffi::PyDict_SetItem(dict, key, val);
+                // Fetch the error before DECREFs, which can run finalizers.
+                let err = (status == -1).then(|| pyo3::PyErr::fetch(py));
+
+                // PyDict_SetItem does not steal references, so release ours.
+                pyo3::ffi::Py_DECREF(key);
+                pyo3::ffi::Py_DECREF(val);
+
+                if let Some(err) = err {
                     pyo3::ffi::Py_DECREF(dict);
                     return Err(err);
                 }

@@ -20,6 +20,21 @@ impl PythonRepr for html5ever::QualName {
     }
 }
 
+impl PythonRepr for treedom::ElementAttrs {
+    fn python_repr(&self) -> repr::ReprFormatter {
+        let mut fmt = repr::ReprFormatter::new_call("ElementAttrs");
+
+        {
+            let mut dict = fmt.positional_dict();
+            for (key, val) in self.iter() {
+                dict.entry(key.python_repr(), &**val);
+            }
+        }
+
+        fmt
+    }
+}
+
 impl PythonRepr for treedom::NodeData {
     fn python_repr(&self) -> repr::ReprFormatter {
         match self {

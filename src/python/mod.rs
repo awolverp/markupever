@@ -28,6 +28,9 @@ pub mod dom_module {
     use super::dom::PyElement;
 
     #[pymodule_export]
+    use super::dom::PyElementAttrs;
+
+    #[pymodule_export]
     use super::dom::PyProcessingInstruction;
 
     #[pymodule_export]
