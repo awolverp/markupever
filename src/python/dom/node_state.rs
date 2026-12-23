@@ -82,6 +82,33 @@ macro_rules! forward_connection {
     };
 }
 
+/// Records an element's `(prefix, ns)` binding in `dom.namespaces` and infers
+/// `dom.document_kind` when it is still [`treedom::DocumentKind::Unknown`].
+pub(super) fn register_element_namespace(
+    dom: &mut treedom::TreeDom,
+    prefix: Option<&html5ever::Prefix>,
+    ns: &html5ever::Namespace,
+) {
+    if let Some(prefix) = prefix {
+        dom.namespaces_mut().insert(prefix, ns);
+    }
+
+    if dom.namespaces().is_empty() && !ns.is_empty() {
+        let prefix = html5ever::Prefix::from("");
+
+        dom.namespaces_mut().insert(&prefix, ns);
+    }
+
+    // Try to detect `document_kind` from namespace when it is `Unknown`
+    if dom.document_kind.is_unknown() {
+        if *ns == html5ever::ns!(html) {
+            dom.document_kind = treedom::DocumentKind::Html;
+        } else if *ns == html5ever::ns!(xml) || *ns == html5ever::ns!(xmlns) {
+            dom.document_kind = treedom::DocumentKind::Xml;
+        }
+    }
+}
+
 impl NodeState {
     /// Adds namespaces of an Element node to treedom namespaces
     ///
@@ -92,36 +119,16 @@ impl NodeState {
     fn push_new_namespaces(&self, id: indextree::NodeId) {
         let mut dom = self.treedom.lock();
 
-        let node_data = dom.arena().get_data(id).expect(
+        let (prefix, ns) = match dom.arena().get_data(id).expect(
             "the id is out of bounds, the stamp doesn’t match, or the node has been removed",
-        );
-
-        // We need to clone NodeData because of ownership here
-        // but cloning NodeData is cheap so don't worry
-        let node_data = node_data.clone();
-
-        if let Some(element) = node_data.try_as_element_ref() {
-            if let Some(prefix) = &element.name.prefix {
-                dom.namespaces_mut().insert(prefix, &element.name.ns);
+        ) {
+            treedom::NodeData::Element(element) => {
+                (element.name.prefix.clone(), element.name.ns.clone())
             }
+            _ => return,
+        };
 
-            if dom.namespaces().is_empty() && !element.name.ns.is_empty() {
-                let prefix = html5ever::Prefix::from("");
-
-                dom.namespaces_mut().insert(&prefix, &element.name.ns);
-            }
-
-            // Try to detect `document_kind` from namespace when is `Unknown`
-            if dom.document_kind.is_unknown() {
-                if element.name.ns == html5ever::ns!(html) {
-                    dom.document_kind = treedom::DocumentKind::Html;
-                } else if element.name.ns == html5ever::ns!(xml)
-                    || element.name.ns == html5ever::ns!(xmlns)
-                {
-                    dom.document_kind = treedom::DocumentKind::Xml;
-                }
-            }
-        }
+        register_element_namespace(&mut dom, prefix.as_ref(), &ns);
     }
 }
 

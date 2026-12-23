@@ -76,7 +76,18 @@ impl PyQualName {
             inner.local = x.into();
         }
         if let from_pyobject::Maybe::Defined(x) = ns {
-            inner.ns = x.into();
+            inner.ns = match x {
+                "html" => html5ever::namespace_url!("http://www.w3.org/1999/xhtml"),
+                "xhtml" => html5ever::namespace_url!("http://www.w3.org/1999/xhtml"),
+                "xml" => html5ever::namespace_url!("http://www.w3.org/XML/1998/namespace"),
+                "xmlns" => html5ever::namespace_url!("http://www.w3.org/2000/xmlns/"),
+                "xlink" => html5ever::namespace_url!("http://www.w3.org/1999/xlink"),
+                "svg" => html5ever::namespace_url!("http://www.w3.org/2000/svg"),
+                "mathml" => html5ever::namespace_url!("http://www.w3.org/1998/Math/MathML"),
+                "*" => html5ever::namespace_url!("*"),
+                "" => html5ever::namespace_url!(""),
+                _ => html5ever::Namespace::from(x),
+            };
         }
         if let from_pyobject::Maybe::Defined(x) = prefix {
             inner.prefix = x.map(Into::into);
@@ -90,7 +101,7 @@ impl PyQualName {
     }
 
     fn __ne__(&self, other: from_pyobject::IntoQualName) -> bool {
-        self.0 == other.0
+        self.0 != other.0
     }
 
     fn __ge__(&self, other: from_pyobject::IntoQualName) -> bool {

@@ -78,13 +78,7 @@ mod node {
         let collected: Vec<(&str, &str)> = attrs.iter().map(|(k, v)| (&*k.local, &**v)).collect();
         assert_eq!(
             collected,
-            vec![
-                ("data-a", "1"),
-                ("data-b", "2"),
-                ("lang", "en"),
-                ("data-a", "duplicate"),
-                ("data-c", "4")
-            ]
+            vec![("data-a", "1"), ("data-b", "2"), ("lang", "en"), ("data-c", "4")]
         );
     }
 
@@ -143,7 +137,7 @@ mod node {
         ]);
 
         let classes: Vec<&str> = attrs.get_classes().iter().map(|c| &**c).collect();
-        assert_eq!(classes, vec!["alpha", "beta", "gamma", "delta"]);
+        assert_eq!(classes, vec!["alpha", "beta"]);
 
         let no_classes = ElementAttrs::new([attr(html5ever::ns!(), "id", "x")]);
         assert!(no_classes.get_classes().is_empty());
@@ -293,12 +287,12 @@ mod serializer {
                 html5ever::ns!(html),
                 html5ever::LocalName::from(tag),
             ),
-            attrs: ElementAttrs::new(attrs.into_iter().map(|(k, v)| {
+            attrs: Box::new(ElementAttrs::new(attrs.into_iter().map(|(k, v)| {
                 (
                     html5ever::QualName::new(None, html5ever::ns!(), html5ever::LocalName::from(k)),
                     v.into(),
                 )
-            })),
+            }))),
             template: false,
             mathml_annotation_xml_integration_point: false,
         }

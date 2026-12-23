@@ -315,14 +315,14 @@ class Document(BaseNode):
     def create_element(
         self,
         name: _IntoQualName,
-        attrs: _IntoElementAttrs,
-        template: bool,
-        mathml_annotation_xml_integration_point: bool,
+        attrs: _IntoElementAttrs = ...,
+        template: bool = False,
+        mathml_annotation_xml_integration_point: bool = False,
         *,
         position: typing.Literal["append", "prepend"] | str = "append",
     ) -> Element:
         """
-        Creates and connects a `Element` to this node depends on `position` value.
+        Creates and connects an `Element` to this node depending on `position` value.
 
         Args:
             name: The qualified tag name (namespace, optional prefix, and local name).
@@ -331,13 +331,14 @@ class Document(BaseNode):
             mathml_annotation_xml_integration_point:
                 Whether this element is a MathML `<annotation-xml>` HTML integration point, as
                 defined by the HTML5 parsing specification.
+            position: Where to insert the created node relative to `self` (`"append"` or `"prepend"`).
 
         Returns:
-            The created `ProcessingInstruction` node.
+            The created `Element` node.
 
         Raises:
-            ValueError: If `position` is not a recognized dialect name.
-            TypeError: If `position` is neither a `str` nor `None`.
+            ValueError: If `position` is not a recognized insert position.
+            TypeError: If `position` is not a `str`.
             RuntimeError: If `self` has been removed or is no longer present in the treedom.
         """
 
@@ -398,6 +399,164 @@ class Text(BaseNode):
 @typing.final
 class Element(BaseNode):
     """HTML, XML, SVG, or MathML element node."""
+
+    @property
+    def name(self) -> QualName:
+        """The qualified tag name (namespace, optional prefix, and local name)."""
+
+    @name.setter
+    def name(self, value: _IntoQualName) -> None: ...
+
+    template: bool
+    """Whether this element is an HTML `<template>` element with template contents."""
+
+    mathml_annotation_xml_integration_point: bool
+    """Whether this element is a MathML `<annotation-xml>` HTML integration point."""
+
+    @property
+    def id(self) -> str | None:
+        """The element's `id` attribute value (falling back to `xml:id`), or `None`.
+
+        Note:
+            This property is read-only.
+        """
+
+    @property
+    def class_list(self) -> list[str]:
+        """Parsed CSS class tokens from the element's unnamespaced `class` attribute.
+
+        Note:
+            This property returns a read-only snapshot as a `list[str]`.
+        """
+
+    def create_doctype(
+        self,
+        name: str,
+        public_id: str = "",
+        system_id: str = "",
+        *,
+        position: typing.Literal["append", "prepend", "after", "before"] | str = "append",
+    ) -> Doctype:
+        """
+        Creates and connects a `Doctype` to this node depending on `position` value.
+
+        Args:
+            name: The declared document type name (e.g., `"html"`).
+            public_id: The public identifier (e.g., `"-//W3C//DTD HTML 4.01//EN"`), or empty to omit.
+            system_id: The system identifier (e.g., `"http://www.w3.org/TR/html4/strict.dtd"`), or empty to omit.
+            position: Where to insert the created node relative to `self`
+                (`"append"`, `"prepend"`, `"after"`, or `"before"`).
+
+        Returns:
+            The created `Doctype` node.
+
+        Raises:
+            ValueError: If `position` is not a recognized insert position.
+            TypeError: If `position` is not a `str`.
+            RuntimeError: If `self` has been removed or is no longer present in the treedom.
+        """
+
+    def create_comment(
+        self,
+        content: str,
+        *,
+        position: typing.Literal["append", "prepend", "after", "before"] | str = "append",
+    ) -> Comment:
+        """
+        Creates and connects a `Comment` to this node depending on `position` value.
+
+        Args:
+            content: The comment content.
+            position: Where to insert the created node relative to `self`
+                (`"append"`, `"prepend"`, `"after"`, or `"before"`).
+
+        Returns:
+            The created `Comment` node.
+
+        Raises:
+            ValueError: If `position` is not a recognized insert position.
+            TypeError: If `position` is not a `str`.
+            RuntimeError: If `self` has been removed or is no longer present in the treedom.
+        """
+
+    def create_text(
+        self,
+        content: str,
+        *,
+        position: typing.Literal["append", "prepend", "after", "before"] | str = "append",
+    ) -> Text:
+        """
+        Creates and connects a `Text` to this node depending on `position` value.
+
+        Args:
+            content: The text content.
+            position: Where to insert the created node relative to `self`
+                (`"append"`, `"prepend"`, `"after"`, or `"before"`).
+
+        Returns:
+            The created `Text` node.
+
+        Raises:
+            ValueError: If `position` is not a recognized insert position.
+            TypeError: If `position` is not a `str`.
+            RuntimeError: If `self` has been removed or is no longer present in the treedom.
+        """
+
+    def create_element(
+        self,
+        name: _IntoQualName,
+        attrs: _IntoElementAttrs = ...,
+        template: bool = False,
+        mathml_annotation_xml_integration_point: bool = False,
+        *,
+        position: typing.Literal["append", "prepend", "after", "before"] | str = "append",
+    ) -> Element:
+        """
+        Creates and connects an `Element` to this node depending on `position` value.
+
+        Args:
+            name: The qualified tag name (namespace, optional prefix, and local name).
+            attrs: The element's attributes.
+            template: Whether this element is an HTML `<template>` element with template contents.
+            mathml_annotation_xml_integration_point:
+                Whether this element is a MathML `<annotation-xml>` HTML integration point, as
+                defined by the HTML5 parsing specification.
+            position: Where to insert the created node relative to `self`
+                (`"append"`, `"prepend"`, `"after"`, or `"before"`).
+
+        Returns:
+            The created `Element` node.
+
+        Raises:
+            ValueError: If `position` is not a recognized insert position.
+            TypeError: If `position` is not a `str`.
+            RuntimeError: If `self` has been removed or is no longer present in the treedom.
+        """
+
+    def create_processing_instruction(
+        self,
+        data: str,
+        target: str,
+        *,
+        position: typing.Literal["append", "prepend", "after", "before"] | str = "append",
+    ) -> ProcessingInstruction:
+        """
+        Creates and connects a `ProcessingInstruction` to this node depending on `position` value.
+
+        Args:
+            data: The instruction payload following the target.
+            target: The application target name identifying who should handle the instruction.
+            position: Where to insert the created node relative to `self`
+                (`"append"`, `"prepend"`, `"after"`, or `"before"`).
+
+        Returns:
+            The created `ProcessingInstruction` node.
+
+        Raises:
+            ValueError: If `position` is not a recognized insert position.
+            TypeError: If `position` is not a `str`.
+            RuntimeError: If `self` has been removed or is no longer present in the treedom.
+        """
 
 @typing.final
 class ProcessingInstruction(BaseNode):

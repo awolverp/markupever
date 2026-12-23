@@ -292,7 +292,7 @@ impl PyDocument {
         state.create_node(
             treedom::Element {
                 name: name.0,
-                attrs: attrs.0,
+                attrs: Box::new(attrs.0),
                 template,
                 mathml_annotation_xml_integration_point,
             },
@@ -468,6 +468,268 @@ impl PyText {
         }
 
         Ok(())
+    }
+}
+
+#[pyo3::pymethods]
+impl PyElement {
+    /// Property (getter) for element qualified tag name
+    #[getter]
+    fn get_name(slf: pyo3::PyRef<'_, Self>) -> pyo3::PyResult<PyQualName> {
+        let state = Self::to_inner(&slf);
+        let node_data = state.get_data()?;
+
+        match &*node_data {
+            treedom::NodeData::Element(x) => Ok(PyQualName(x.name.clone())),
+            _ => unreachable!(),
+        }
+    }
+
+    /// Property (setter) for element qualified tag name
+    #[setter]
+    fn set_name(
+        slf: pyo3::PyRef<'_, Self>,
+        val: from_pyobject::IntoQualName,
+    ) -> pyo3::PyResult<()> {
+        let state = Self::to_inner(&slf);
+        let mut dom = state.treedom.lock();
+        let new_name = val.0;
+
+        let changed = match dom.arena_mut().get_data_mut(state.node_id) {
+            Some(treedom::NodeData::Element(el)) => {
+                // Only touch the DOM's reference-counted namespace map when the
+                // prefix or namespace URI actually changes; renaming just `local`
+                // leaves bindings intact and preserves first-insertion order.
+                let ns_changed = el.name.prefix != new_name.prefix || el.name.ns != new_name.ns;
+                if ns_changed {
+                    let old_prefix = el.name.prefix.clone();
+                    let old_ns = el.name.ns.clone();
+                    let new_prefix = new_name.prefix.clone();
+                    let new_ns = new_name.ns.clone();
+                    el.name = new_name;
+                    Some((old_prefix, old_ns, new_prefix, new_ns))
+                } else {
+                    el.name = new_name;
+                    None
+                }
+            }
+            Some(_) => unreachable!(),
+            None => {
+                return Err(pyo3::exceptions::PyRuntimeError::new_err(
+                    "the node has been removed.",
+                ));
+            }
+        };
+
+        // Keep `TreeDom`'s reference-counted `NamespaceMap` in sync with the renamed
+        // element so selector namespace lookups and `treedom.namespaces()` remain
+        // accurate (decrementing the old prefix binding, registering the new one,
+        // and inferring `document_kind` if it is still `Unknown`).
+        if let Some((old_prefix, old_ns, new_prefix, new_ns)) = changed {
+            if let Some(prefix) = &old_prefix {
+                dom.namespaces_mut().remove_binding(prefix, &old_ns);
+            }
+            node_state::register_element_namespace(&mut dom, new_prefix.as_ref(), &new_ns);
+        }
+
+        Ok(())
+    }
+
+    /// Property (getter) for whether this element is an HTML `<template>` element
+    #[getter]
+    fn get_template(slf: pyo3::PyRef<'_, Self>) -> pyo3::PyResult<bool> {
+        let state = Self::to_inner(&slf);
+        let node_data = state.get_data()?;
+
+        match &*node_data {
+            treedom::NodeData::Element(x) => Ok(x.template),
+            _ => unreachable!(),
+        }
+    }
+
+    /// Property (setter) for whether this element is an HTML `<template>` element
+    #[setter]
+    fn set_template(slf: pyo3::PyRef<'_, Self>, val: bool) -> pyo3::PyResult<()> {
+        let state = Self::to_inner(&slf);
+        let mut node_data = state.get_data()?;
+
+        match &mut *node_data {
+            treedom::NodeData::Element(x) => {
+                x.template = val;
+            }
+            _ => unreachable!(),
+        }
+
+        Ok(())
+    }
+
+    /// Property (getter) for whether this element is a MathML `<annotation-xml>` HTML integration point
+    #[getter]
+    fn get_mathml_annotation_xml_integration_point(
+        slf: pyo3::PyRef<'_, Self>,
+    ) -> pyo3::PyResult<bool> {
+        let state = Self::to_inner(&slf);
+        let node_data = state.get_data()?;
+
+        match &*node_data {
+            treedom::NodeData::Element(x) => Ok(x.mathml_annotation_xml_integration_point),
+            _ => unreachable!(),
+        }
+    }
+
+    /// Property (setter) for whether this element is a MathML `<annotation-xml>` HTML integration point
+    #[setter]
+    fn set_mathml_annotation_xml_integration_point(
+        slf: pyo3::PyRef<'_, Self>,
+        val: bool,
+    ) -> pyo3::PyResult<()> {
+        let state = Self::to_inner(&slf);
+        let mut node_data = state.get_data()?;
+
+        match &mut *node_data {
+            treedom::NodeData::Element(x) => {
+                x.mathml_annotation_xml_integration_point = val;
+            }
+            _ => unreachable!(),
+        }
+
+        Ok(())
+    }
+
+    /// Read-only property returning the element's `id` (or fallback `xml:id`) attribute value
+    #[getter]
+    fn id(slf: pyo3::PyRef<'_, Self>) -> pyo3::PyResult<Option<String>> {
+        let state = Self::to_inner(&slf);
+        let node_data = state.get_data()?;
+
+        match &*node_data {
+            treedom::NodeData::Element(x) => Ok(x.attrs.get_id().map(str::to_owned)),
+            _ => unreachable!(),
+        }
+    }
+
+    /// Read-only property returning the element's CSS class tokens from its unnamespaced `class` attribute
+    #[getter]
+    fn class_list(slf: pyo3::PyRef<'_, Self>) -> pyo3::PyResult<Vec<String>> {
+        let state = Self::to_inner(&slf);
+        let node_data = state.get_data()?;
+
+        match &*node_data {
+            treedom::NodeData::Element(x) => {
+                Ok(x.attrs.get_classes().iter().map(|c| c.to_string()).collect())
+            }
+            _ => unreachable!(),
+        }
+    }
+
+    /// Create and connect a `Doctype` to this node depending on `position` value.
+    #[pyo3(signature=(
+        name,
+        public_id="",
+        system_id="",
+        *,
+        position=from_pyobject::IntoFromStr(InsertPosition::Append)
+    ))]
+    fn create_doctype(
+        slf: pyo3::PyRef<'_, Self>,
+        name: &str,
+        public_id: &str,
+        system_id: &str,
+        position: from_pyobject::IntoFromStr<InsertPosition>,
+    ) -> pyo3::PyResult<NodeState> {
+        let state = Self::to_inner(&slf);
+
+        state.create_node(
+            treedom::Doctype {
+                name: name.into(),
+                public_id: public_id.into(),
+                system_id: system_id.into(),
+            },
+            position.0,
+        )
+    }
+
+    /// Create and connect a `Comment` to this node depending on `position` value.
+    #[pyo3(signature=(
+        content,
+        *,
+        position=from_pyobject::IntoFromStr(InsertPosition::Append)
+    ))]
+    fn create_comment(
+        slf: pyo3::PyRef<'_, Self>,
+        content: &str,
+        position: from_pyobject::IntoFromStr<InsertPosition>,
+    ) -> pyo3::PyResult<NodeState> {
+        let state = Self::to_inner(&slf);
+
+        state.create_node(treedom::Comment(content.into()), position.0)
+    }
+
+    /// Create and connect a `Text` to this node depending on `position` value.
+    #[pyo3(signature=(
+        content,
+        *,
+        position=from_pyobject::IntoFromStr(InsertPosition::Append)
+    ))]
+    fn create_text(
+        slf: pyo3::PyRef<'_, Self>,
+        content: &str,
+        position: from_pyobject::IntoFromStr<InsertPosition>,
+    ) -> pyo3::PyResult<NodeState> {
+        let state = Self::to_inner(&slf);
+
+        state.create_node(treedom::Text(content.into()), position.0)
+    }
+
+    /// Create and connect an `Element` to this node depending on `position` value.
+    #[pyo3(signature=(
+        name,
+        attrs=from_pyobject::IntoElementAttrs(treedom::ElementAttrs::default()),
+        template=false,
+        mathml_annotation_xml_integration_point=false,
+        *,
+        position=from_pyobject::IntoFromStr(InsertPosition::Append)
+    ))]
+    fn create_element(
+        slf: pyo3::PyRef<'_, Self>,
+        name: from_pyobject::IntoQualName,
+        attrs: from_pyobject::IntoElementAttrs,
+        template: bool,
+        mathml_annotation_xml_integration_point: bool,
+        position: from_pyobject::IntoFromStr<InsertPosition>,
+    ) -> pyo3::PyResult<NodeState> {
+        let state = Self::to_inner(&slf);
+
+        state.create_node(
+            treedom::Element {
+                name: name.0,
+                attrs: Box::new(attrs.0),
+                template,
+                mathml_annotation_xml_integration_point,
+            },
+            position.0,
+        )
+    }
+
+    /// Create and connect a `ProcessingInstruction` to this node depending on `position` value.
+    #[pyo3(signature=(
+        data,
+        target,
+        *,
+        position=from_pyobject::IntoFromStr(InsertPosition::Append)
+    ))]
+    fn create_processing_instruction(
+        slf: pyo3::PyRef<'_, Self>,
+        data: &str,
+        target: &str,
+        position: from_pyobject::IntoFromStr<InsertPosition>,
+    ) -> pyo3::PyResult<NodeState> {
+        let state = Self::to_inner(&slf);
+
+        state.create_node(
+            treedom::ProcessingInstruction { data: data.into(), target: target.into() },
+            position.0,
+        )
     }
 }
 
@@ -649,7 +911,7 @@ impl PyTreeDom {
 
     /// Property (setter) for document_kind
     #[setter]
-    fn set_target(&self, val: from_pyobject::IntoFromStr<treedom::DocumentKind>) {
+    fn set_document_kind(&self, val: from_pyobject::IntoFromStr<treedom::DocumentKind>) {
         let mut dom = self.0.lock();
         dom.document_kind = val.0;
     }

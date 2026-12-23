@@ -220,9 +220,9 @@ impl html5ever::interface::TreeSink for ParserSink {
 
         let element = node::Element {
             name,
-            attrs: node::ElementAttrs::new(
+            attrs: Box::new(node::ElementAttrs::new(
                 attrs.into_iter().map(|a| (a.name, node::into_atomic_tendril(a.value))),
-            ),
+            )),
             template: flags.template,
             mathml_annotation_xml_integration_point: flags.mathml_annotation_xml_integration_point,
         };
