@@ -15,8 +15,7 @@ impl PyQualName {
     #[pyo3(signature=(local, ns="", prefix=None))]
     fn __new__(local: &str, ns: &str, prefix: Option<&str>) -> Self {
         let ns = match ns {
-            "html" => html5ever::namespace_url!("http://www.w3.org/1999/xhtml"),
-            "xhtml" => html5ever::namespace_url!("http://www.w3.org/1999/xhtml"),
+            "html" | "xhtml" => html5ever::namespace_url!("http://www.w3.org/1999/xhtml"),
             "xml" => html5ever::namespace_url!("http://www.w3.org/XML/1998/namespace"),
             "xmlns" => html5ever::namespace_url!("http://www.w3.org/2000/xmlns/"),
             "xlink" => html5ever::namespace_url!("http://www.w3.org/1999/xlink"),
@@ -77,8 +76,7 @@ impl PyQualName {
         }
         if let from_pyobject::Maybe::Defined(x) = ns {
             inner.ns = match x {
-                "html" => html5ever::namespace_url!("http://www.w3.org/1999/xhtml"),
-                "xhtml" => html5ever::namespace_url!("http://www.w3.org/1999/xhtml"),
+                "html" | "xhtml" => html5ever::namespace_url!("http://www.w3.org/1999/xhtml"),
                 "xml" => html5ever::namespace_url!("http://www.w3.org/XML/1998/namespace"),
                 "xmlns" => html5ever::namespace_url!("http://www.w3.org/2000/xmlns/"),
                 "xlink" => html5ever::namespace_url!("http://www.w3.org/1999/xlink"),

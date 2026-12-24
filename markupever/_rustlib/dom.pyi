@@ -29,6 +29,7 @@ _IntoElementAttrs: typing.TypeAlias = (
 )
 _T = typing.TypeVar("_T")
 
+@typing.final
 class QualName:
     """
     A fully qualified name (with a namespace), used to depict names of tags and attributes.
@@ -133,6 +134,7 @@ class QualName:
     def __ge__(self, other: _IntoQualName) -> bool: ...
     def __lt__(self, other: _IntoQualName) -> bool: ...
     def __le__(self, other: _IntoQualName) -> bool: ...
+    def __hash__(self) -> int: ...
     def __repr__(self) -> str:
         """Returns a developer-facing string representation."""
 
@@ -472,7 +474,13 @@ class Element(BaseNode):
     def name(self, value: _IntoQualName) -> None: ...
     @property
     def attrs(self) -> ElementAttrs:
-        """Live dict-like view over this element's attributes."""
+        """Live dict-like view over this element's attributes.
+        You can control and mutate element attributes using this property.
+
+        Note:
+            Use `id` property if you want to get the element's `"id"` attribute value.
+            Use `class_list` property if you want to get the element's `"class"` attribute value.
+        """
 
     @attrs.setter
     def attrs(self, value: _IntoElementAttrs) -> None: ...
@@ -486,6 +494,7 @@ class Element(BaseNode):
     @property
     def id(self) -> str | None:
         """The element's `id` attribute value (falling back to `xml:id`), or `None`.
+        More accurate and faster than `element.attrs.get("id")` solution.
 
         Note:
             This property is read-only.
@@ -494,6 +503,7 @@ class Element(BaseNode):
     @property
     def class_list(self) -> list[str]:
         """Parsed CSS class tokens from the element's unnamespaced `class` attribute.
+        More accurate and faster than `element.attrs.get("class")` solution.
 
         Note:
             This property returns a read-only snapshot as a `list[str]`.

@@ -131,12 +131,7 @@ impl PyBaseNode {
     }
 
     /// Serializes this node and its subtree to UTF-8 bytes.
-    #[pyo3(signature=(
-        indent=0,
-        *,
-        include_self=true,
-        document_kind=None,
-    ))]
+    #[pyo3(signature=(indent=0, *, include_self=true, document_kind=None))]
     fn serialize_bytes(
         &self,
         indent: u16,
@@ -151,12 +146,7 @@ impl PyBaseNode {
     }
 
     /// Serializes this node and its subtree to a string.
-    #[pyo3(signature=(
-        indent=0,
-        *,
-        include_self=true,
-        document_kind=None,
-    ))]
+    #[pyo3(signature=(indent=0, *, include_self=true, document_kind=None))]
     fn serialize(
         &self,
         indent: u16,
@@ -881,12 +871,7 @@ impl PyTreeDom {
 
     /// Serializes the root node and its subtree to UTF-8 bytes.
     // TODO: Deprecated.
-    #[pyo3(signature=(
-        indent=0,
-        *,
-        include_self=true,
-        document_kind=None,
-    ))]
+    #[pyo3(signature=(indent=0, *, include_self=true, document_kind=None))]
     fn serialize_bytes(
         &self,
         indent: u16,
@@ -902,12 +887,7 @@ impl PyTreeDom {
 
     /// Serializes the root node and its subtree to a string.
     // TODO: Deprecated.
-    #[pyo3(signature=(
-        indent=0,
-        *,
-        include_self=true,
-        document_kind=None,
-    ))]
+    #[pyo3(signature=(indent=0, *, include_self=true, document_kind=None))]
     fn serialize(
         &self,
         indent: u16,
