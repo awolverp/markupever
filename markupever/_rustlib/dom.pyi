@@ -14,6 +14,7 @@ from .iterators import (
     Strings,
     Traverse,
 )
+from .matching import Select
 
 __all__ = [
     "BaseNode",
@@ -252,6 +253,31 @@ class BaseNode:
             strip: Whether to strip Python whitespace from each chunk and skip empty chunks.
             include_self: Whether to include `self` when it is a `Text` (or `Comment`) node.
             include_comments: Whether to include `Comment` node contents alongside `Text` nodes.
+        """
+
+    def select(self, expr: str, limit: int = 0, offset: int = 0) -> Select:
+        """Returns an iterator yielding `Element` nodes in this subtree matching `expr`.
+
+        Args:
+            expr: CSS selector expression (supports comma-separated selector lists).
+            limit: Maximum number of matches to yield (`0` means no limit).
+            offset: Number of initial matches to skip.
+
+        Raises:
+            ValueError: If `expr` is not a valid CSS selector expression.
+            OverflowError: If `limit` or `offset` is negative.
+        """
+
+    def select_one(self, expr: str, offset: int = 0) -> Element | None:
+        """Returns the first `Element` in this subtree matching `expr`, or `None`.
+
+        Args:
+            expr: CSS selector expression (supports comma-separated selector lists).
+            offset: Number of initial matches to skip.
+
+        Raises:
+            ValueError: If `expr` is not a valid CSS selector expression.
+            OverflowError: If `offset` is negative.
         """
 
     def serialize_bytes(
@@ -764,7 +790,6 @@ class TreeDom:
     def root(self) -> Document:
         """Root `Document` node of this DOM tree."""
 
-    @deprecated("Use `self.root.serialize_bytes()` directly instead. This will be removed.")
     def serialize_bytes(
         self,
         indent: int = ...,
@@ -788,13 +813,8 @@ class TreeDom:
         Raises:
             ValueError: If `document_kind` is not a recognized dialect name.
             TypeError: If `document_kind` is neither a `str` nor `None`.
-
-        Note:
-            Deprecated. Use `self.root.serialize_bytes()` directly instead.
-            This will be removed.
         """
 
-    @deprecated("Use `self.root.serialize()` directly instead. This will be removed.")
     def serialize(
         self,
         indent: int = ...,
@@ -818,10 +838,6 @@ class TreeDom:
         Raises:
             ValueError: If `document_kind` is not a recognized dialect name.
             TypeError: If `document_kind` is neither a `str` nor `None`.
-
-        Note:
-            Deprecated. Use `self.root.serialize()` directly instead.
-            This will be removed.
         """
 
     def live_count(self) -> int:
@@ -842,6 +858,31 @@ class TreeDom:
 
         Returns:
             An `Iterator` yielding each live node as its concrete `BaseNode` subclass.
+        """
+
+    def select(self, expr: str, limit: int = 0, offset: int = 0) -> Select:
+        """Returns an iterator yielding `Element` nodes in this document matching `expr`.
+
+        Args:
+            expr: CSS selector expression (supports comma-separated selector lists).
+            limit: Maximum number of matches to yield (`0` means no limit).
+            offset: Number of initial matches to skip.
+
+        Raises:
+            ValueError: If `expr` is not a valid CSS selector expression.
+            OverflowError: If `limit` or `offset` is negative.
+        """
+
+    def select_one(self, expr: str, offset: int = 0) -> Element | None:
+        """Returns the first `Element` in this document matching `expr`, or `None`.
+
+        Args:
+            expr: CSS selector expression (supports comma-separated selector lists).
+            offset: Number of initial matches to skip.
+
+        Raises:
+            ValueError: If `expr` is not a valid CSS selector expression.
+            OverflowError: If `offset` is negative.
         """
 
     def __eq__(self, other: object) -> bool:

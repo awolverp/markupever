@@ -23,6 +23,7 @@ from ._rustlib.iterators import (
     Strings,
     Traverse,
 )
+from ._rustlib.matching import Select
 
 __all__ = [
     "Ancestors",
@@ -42,6 +43,7 @@ __all__ = [
     "PrevSiblings",
     "ProcessingInstruction",
     "QualName",
+    "Select",
     "Strings",
     "Text",
     "Traverse",

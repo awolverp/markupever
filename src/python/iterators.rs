@@ -13,7 +13,7 @@ use crate::treedom;
 /// Removed arena slots are skipped automatically. Because iteration tracks a 0-based slot
 /// cursor rather than snapshotting node identifiers, nodes appended at slots past the cursor
 /// are yielded during iteration, while newly allocated nodes reusing earlier freed slots are not.
-#[pyo3::pyclass(name = "Iterator", module = "markupever.iterators", immutable_type, frozen)]
+#[pyo3::pyclass(name = "Iterator", module = "markupever", immutable_type, frozen)]
 pub struct PyIterator {
     treedom: lock::ArcMutex<treedom::TreeDom>,
     index: AtomicUsize,
@@ -88,7 +88,7 @@ macro_rules! define_axis_iterators {
     )+) => {
         $(
             #[$meta]
-            #[pyo3::pyclass(name = $pyname, module = "markupever.iterators", immutable_type, frozen)]
+            #[pyo3::pyclass(name = $pyname, module = "markupever", immutable_type, frozen)]
             pub struct $structname {
                 treedom: lock::ArcMutex<treedom::TreeDom>,
                 next: parking_lot::Mutex<Option<indextree::NodeId>>,
@@ -172,7 +172,7 @@ define_axis_iterators!(
 );
 
 /// Open or close edge yielded by `Traverse`.
-#[pyo3::pyclass(name = "EdgeTraverse", module = "markupever.iterators", immutable_type, frozen)]
+#[pyo3::pyclass(name = "EdgeTraverse", module = "markupever", immutable_type, frozen)]
 pub struct PyEdgeTraverse {
     node: dom::NodeState,
     closed: bool,
@@ -281,7 +281,7 @@ fn advance_traverse(
 }
 
 /// Depth-first iterator yielding `EdgeTraverse` open/close events for a subtree.
-#[pyo3::pyclass(name = "Traverse", module = "markupever.iterators", immutable_type, frozen)]
+#[pyo3::pyclass(name = "Traverse", module = "markupever", immutable_type, frozen)]
 pub struct PyTraverse {
     treedom: lock::ArcMutex<treedom::TreeDom>,
     state: parking_lot::Mutex<TraverseState>,
@@ -324,7 +324,7 @@ impl PyTraverse {
 }
 
 /// Pre-order iterator over a node and all of its descendants.
-#[pyo3::pyclass(name = "Descendants", module = "markupever.iterators", immutable_type, frozen)]
+#[pyo3::pyclass(name = "Descendants", module = "markupever", immutable_type, frozen)]
 pub struct PyDescendants {
     treedom: lock::ArcMutex<treedom::TreeDom>,
     state: parking_lot::Mutex<TraverseState>,
@@ -402,7 +402,7 @@ pub(super) fn extract_node_text(
 }
 
 /// Iterates over text content (and optionally comments) within a node's subtree.
-#[pyo3::pyclass(name = "Strings", module = "markupever.iterators", immutable_type, frozen)]
+#[pyo3::pyclass(name = "Strings", module = "markupever", immutable_type, frozen)]
 pub struct PyStrings {
     treedom: lock::ArcMutex<treedom::TreeDom>,
     state: parking_lot::Mutex<TraverseState>,

@@ -13,13 +13,14 @@ use crate::internal::lock;
 use crate::internal::pyutils;
 use crate::python::from_pyobject;
 use crate::python::iterators;
+use crate::python::matching;
 use crate::treedom;
 
 /// Base class for DOM nodes, providing tree navigation and serialization methods.
 ///
 /// Offers shared operations for traversing parent, sibling, and child relationships,
 /// inspecting owning DOM metadata, and serializing subtrees.
-#[pyo3::pyclass(name = "BaseNode", module = "markupever.dom", immutable_type, frozen, subclass)]
+#[pyo3::pyclass(name = "BaseNode", module = "markupever", immutable_type, frozen, subclass)]
 #[derive(Clone)]
 #[repr(transparent)]
 pub struct PyBaseNode(pub(in crate::python) NodeState);
@@ -28,7 +29,7 @@ macro_rules! define_node_children {
     ($(#[$meta:meta] $structname:ident => $pyname:literal,)+) => {
         $(
             #[$meta]
-            #[pyo3::pyclass(name=$pyname, module="markupever.dom", immutable_type, frozen, extends=PyBaseNode)]
+            #[pyo3::pyclass(name=$pyname, module="markupever", immutable_type, frozen, extends=PyBaseNode)]
             #[derive(Clone, Copy)]
             pub struct $structname;
 
@@ -60,7 +61,7 @@ define_node_children!(
 ///
 /// Stores all nodes in a contiguous arena (`indextree`) with integer node
 /// identifiers for cache-friendly traversal and O(1) structural edits.
-#[pyo3::pyclass(name = "TreeDom", module = "markupever.dom", immutable_type, frozen)]
+#[pyo3::pyclass(name = "TreeDom", module = "markupever", immutable_type, frozen)]
 #[repr(transparent)]
 pub struct PyTreeDom(pub lock::ArcMutex<treedom::TreeDom>);
 
@@ -225,6 +226,23 @@ impl PyBaseNode {
         }
 
         out
+    }
+
+    /// Returns an iterator yielding `Element` nodes in this subtree matching `expr`.
+    #[pyo3(signature=(expr, limit=0, offset=0))]
+    fn select(
+        &self,
+        expr: &str,
+        limit: usize,
+        offset: usize,
+    ) -> pyo3::PyResult<matching::PySelect> {
+        matching::PySelect::new(&self.0, expr, limit, offset)
+    }
+
+    /// Returns the first `Element` in this subtree matching `expr`, or `None`.
+    #[pyo3(signature=(expr, offset=0))]
+    fn select_one(&self, expr: &str, offset: usize) -> pyo3::PyResult<Option<NodeState>> {
+        matching::select_one(&self.0, expr, offset)
     }
 
     /// Serializes this node and its subtree to UTF-8 bytes.
@@ -967,7 +985,6 @@ impl PyTreeDom {
     }
 
     /// Serializes the root node and its subtree to UTF-8 bytes.
-    // TODO: Deprecated.
     #[pyo3(signature=(indent=0, *, include_self=true, document_kind=None))]
     fn serialize_bytes(
         &self,
@@ -983,7 +1000,6 @@ impl PyTreeDom {
     }
 
     /// Serializes the root node and its subtree to a string.
-    // TODO: Deprecated.
     #[pyo3(signature=(indent=0, *, include_self=true, document_kind=None))]
     fn serialize(
         &self,
@@ -1047,6 +1063,23 @@ impl PyTreeDom {
     /// Returns an iterator over all live nodes in arena storage order, including orphans.
     fn __iter__(&self) -> iterators::PyIterator {
         iterators::PyIterator::new(self.0.clone())
+    }
+
+    /// Returns an iterator yielding `Element` nodes in this document matching `expr`.
+    #[pyo3(signature=(expr, limit=0, offset=0))]
+    fn select(
+        &self,
+        expr: &str,
+        limit: usize,
+        offset: usize,
+    ) -> pyo3::PyResult<matching::PySelect> {
+        matching::PySelect::new(&self.root(), expr, limit, offset)
+    }
+
+    /// Returns the first `Element` in this document matching `expr`, or `None`.
+    #[pyo3(signature=(expr, offset=0))]
+    fn select_one(&self, expr: &str, offset: usize) -> pyo3::PyResult<Option<NodeState>> {
+        matching::select_one(&self.root(), expr, offset)
     }
 
     /// Returns whether this `TreeDom` equals `other` in arena contents and metadata.

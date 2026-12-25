@@ -3,6 +3,7 @@
 mod dom;
 mod from_pyobject;
 mod iterators;
+mod matching;
 
 #[pyo3::pymodule(name = "dom", gil_used = false)]
 pub mod dom_module {
@@ -72,4 +73,11 @@ pub mod iterators_module {
 
     #[pymodule_export]
     use super::iterators::PyStrings;
+}
+
+/// Native `markupever.matching` submodule exposing CSS selector matching types.
+#[pyo3::pymodule(name = "matching", gil_used = false)]
+pub mod matching_module {
+    #[pymodule_export]
+    use super::matching::PySelect;
 }

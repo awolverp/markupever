@@ -12,7 +12,7 @@ use super::PyQualName;
 ///
 /// Attribute names are unique by expanded name (namespace URI and local name);
 /// the prefix is ignored during lookups, updates, and removals.
-#[pyo3::pyclass(name = "ElementAttrs", module = "markupever.dom", immutable_type, frozen)]
+#[pyo3::pyclass(name = "ElementAttrs", module = "markupever", immutable_type, frozen)]
 #[derive(Clone)]
 #[repr(transparent)]
 pub struct PyElementAttrs(pub NodeState);

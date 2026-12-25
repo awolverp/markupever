@@ -53,6 +53,9 @@ mod _rustlib {
     #[pymodule_export]
     use super::python::iterators_module;
 
+    #[pymodule_export]
+    use super::python::matching_module;
+
     #[pymodule_init]
     #[cold]
     fn init(m: &pyo3::Bound<'_, pyo3::types::PyModule>) -> pyo3::PyResult<()> {

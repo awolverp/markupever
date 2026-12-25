@@ -3,7 +3,7 @@ use crate::python::from_pyobject;
 /// A fully qualified name (with a namespace), used to depict names of tags and attributes.
 ///
 /// Namespaces can be used to differentiate between similar XML fragments.
-#[pyo3::pyclass(name = "QualName", module = "markupever.dom", immutable_type, frozen)]
+#[pyo3::pyclass(name = "QualName", module = "markupever", immutable_type, frozen)]
 #[derive(Clone)]
 #[repr(transparent)]
 pub struct PyQualName(pub html5ever::QualName);
