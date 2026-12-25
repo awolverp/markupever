@@ -374,3 +374,98 @@ impl PyDescendants {
         None
     }
 }
+
+/// Matches Python's `str.strip()` whitespace definition (Unicode whitespace plus ASCII `\x1c`–`\x1f`).
+#[inline(always)]
+pub(super) fn is_py_whitespace(c: char) -> bool {
+    c.is_whitespace() || matches!(c, '\x1c' | '\x1d' | '\x1e' | '\x1f')
+}
+
+/// Extracts and optionally strips text from a `Text` (or `Comment` when enabled) node payload.
+pub(super) fn extract_node_text(
+    data: &treedom::NodeData,
+    strip: bool,
+    include_comments: bool,
+) -> Option<&str> {
+    let raw: &str = match data {
+        treedom::NodeData::Text(t) => &t.0,
+        treedom::NodeData::Comment(c) if include_comments => &c.0,
+        _ => return None,
+    };
+
+    if strip {
+        let trimmed = raw.trim_matches(is_py_whitespace);
+        (!trimmed.is_empty()).then_some(trimmed)
+    } else {
+        Some(raw)
+    }
+}
+
+/// Iterates over text content (and optionally comments) within a node's subtree.
+#[pyo3::pyclass(name = "Strings", module = "markupever.iterators", immutable_type, frozen)]
+pub struct PyStrings {
+    treedom: lock::ArcMutex<treedom::TreeDom>,
+    state: parking_lot::Mutex<TraverseState>,
+    strip: bool,
+    include_self: bool,
+    include_comments: bool,
+}
+
+impl PyStrings {
+    /// Creates a new [`PyStrings`] iterator over the subtree rooted at `state`.
+    pub fn new(
+        state: &dom::NodeState,
+        strip: bool,
+        include_self: bool,
+        include_comments: bool,
+    ) -> Self {
+        Self {
+            treedom: state.treedom.clone(),
+            state: parking_lot::Mutex::new(TraverseState::new(state)),
+            strip,
+            include_self,
+            include_comments,
+        }
+    }
+}
+
+#[pyo3::pymethods]
+impl PyStrings {
+    /// Creates a new `Strings` iterator over text nodes in `node`'s subtree.
+    #[new]
+    #[pyo3(signature=(node, strip=false, *, include_self=true, include_comments=false))]
+    fn __new__(
+        node: &dom::PyBaseNode,
+        strip: bool,
+        include_self: bool,
+        include_comments: bool,
+    ) -> Self {
+        Self::new(&node.0, strip, include_self, include_comments)
+    }
+
+    /// Returns `self`, satisfying the Python iterator protocol.
+    fn __iter__(slf: pyo3::PyRef<'_, Self>) -> pyo3::PyRef<'_, Self> {
+        slf
+    }
+
+    /// Returns the next extracted string chunk, or raises `StopIteration`.
+    fn __next__(&self) -> Option<String> {
+        let mut state = self.state.lock();
+        let dom = self.treedom.lock();
+        let arena = dom.arena();
+
+        while let Some((id, _, closed)) = advance_traverse(arena, &mut state) {
+            if closed || (!self.include_self && state.root == Some(id)) {
+                continue;
+            }
+            let Some(data) = arena.get_data(id) else {
+                continue;
+            };
+            if let Some(text) = extract_node_text(data, self.strip, self.include_comments) {
+                return Some(text.to_owned());
+            }
+        }
+
+        None
+    }
+}

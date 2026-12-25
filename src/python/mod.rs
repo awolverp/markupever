@@ -69,4 +69,7 @@ pub mod iterators_module {
 
     #[pymodule_export]
     use super::iterators::PyDescendants;
+
+    #[pymodule_export]
+    use super::iterators::PyStrings;
 }

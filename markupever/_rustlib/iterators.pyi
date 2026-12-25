@@ -14,6 +14,7 @@ __all__ = [
     "LastChildren",
     "NextSiblings",
     "PrevSiblings",
+    "Strings",
     "Traverse",
 ]
 
@@ -178,3 +179,30 @@ class Descendants:
 
     def __next__(self) -> BaseNode:
         """Returns the next node in pre-order (starting with `node`), or raises `StopIteration`."""
+
+@typing.final
+class Strings:
+    """Iterates over text content (and optionally comments) within a node's subtree."""
+
+    def __new__(
+        cls,
+        node: BaseNode,
+        strip: bool = False,
+        *,
+        include_self: bool = True,
+        include_comments: bool = False,
+    ) -> Strings:
+        """Creates a new `Strings` iterator over text nodes in `node`'s subtree.
+
+        Args:
+            node: The root node whose subtree will be scanned.
+            strip: Whether to strip Python whitespace from each chunk and skip empty chunks.
+            include_self: Whether to include `node` itself when it is a `Text` (or `Comment`).
+            include_comments: Whether to include `Comment` node contents alongside `Text` nodes.
+        """
+
+    def __iter__(self) -> Strings:
+        """Returns `self`, satisfying the Python iterator protocol."""
+
+    def __next__(self) -> str:
+        """Returns the next extracted string chunk, or raises `StopIteration`."""

@@ -178,6 +178,55 @@ impl PyBaseNode {
         iterators::PyDescendants::new(&self.0)
     }
 
+    /// Returns an iterator over text node contents in this node's subtree.
+    #[inline(always)]
+    #[pyo3(signature=(strip=false, *, include_self=true, include_comments=false))]
+    fn strings(
+        &self,
+        strip: bool,
+        include_self: bool,
+        include_comments: bool,
+    ) -> iterators::PyStrings {
+        iterators::PyStrings::new(&self.0, strip, include_self, include_comments)
+    }
+
+    /// Concatenates text node contents from this node's subtree into a single string.
+    #[pyo3(signature=(separator="", strip=false, *, include_self=true, include_comments=false))]
+    fn text(
+        &self,
+        separator: &str,
+        strip: bool,
+        include_self: bool,
+        include_comments: bool,
+    ) -> String {
+        let dom = self.0.treedom.lock();
+        let arena = dom.arena();
+
+        if self.0.node_id.is_removed(arena) {
+            return String::new();
+        }
+
+        let mut out = String::new();
+        let mut first = true;
+
+        for id in self.0.node_id.descendants(arena).skip(usize::from(!include_self)) {
+            let Some(data) = arena.get_data(id) else {
+                continue;
+            };
+            let Some(chunk) = iterators::extract_node_text(data, strip, include_comments) else {
+                continue;
+            };
+
+            if !first && !separator.is_empty() {
+                out.push_str(separator);
+            }
+            first = false;
+            out.push_str(chunk);
+        }
+
+        out
+    }
+
     /// Serializes this node and its subtree to UTF-8 bytes.
     #[pyo3(signature=(indent=0, *, include_self=true, document_kind=None))]
     fn serialize_bytes(

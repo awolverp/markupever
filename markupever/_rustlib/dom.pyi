@@ -11,6 +11,7 @@ from .iterators import (
     LastChildren,
     NextSiblings,
     PrevSiblings,
+    Strings,
     Traverse,
 )
 
@@ -220,6 +221,38 @@ class BaseNode:
 
     def descendants(self) -> Descendants:
         """Returns a pre-order iterator over this node and all of its descendants, including `self`."""
+
+    def strings(
+        self,
+        strip: bool = False,
+        *,
+        include_self: bool = True,
+        include_comments: bool = False,
+    ) -> Strings:
+        """Returns an iterator over text node contents in this node's subtree.
+
+        Args:
+            strip: Whether to strip Python whitespace from each chunk and skip empty chunks.
+            include_self: Whether to include `self` when it is a `Text` (or `Comment`) node.
+            include_comments: Whether to include `Comment` node contents alongside `Text` nodes.
+        """
+
+    def text(
+        self,
+        separator: str = "",
+        strip: bool = False,
+        *,
+        include_self: bool = True,
+        include_comments: bool = False,
+    ) -> str:
+        """Concatenates text node contents from this node's subtree into a single string.
+
+        Args:
+            separator: String inserted between consecutive extracted chunks.
+            strip: Whether to strip Python whitespace from each chunk and skip empty chunks.
+            include_self: Whether to include `self` when it is a `Text` (or `Comment`) node.
+            include_comments: Whether to include `Comment` node contents alongside `Text` nodes.
+        """
 
     def serialize_bytes(
         self,

@@ -20,6 +20,7 @@ from ._rustlib.iterators import (
     LastChildren,
     NextSiblings,
     PrevSiblings,
+    Strings,
     Traverse,
 )
 
@@ -41,6 +42,7 @@ __all__ = [
     "PrevSiblings",
     "ProcessingInstruction",
     "QualName",
+    "Strings",
     "Text",
     "Traverse",
     "TreeDom",
