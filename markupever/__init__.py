@@ -1,3 +1,47 @@
-from . import dom as dom
+from ._rustlib.dom import (
+    BaseNode,
+    Comment,
+    Doctype,
+    Document,
+    Element,
+    ElementAttrs,
+    ProcessingInstruction,
+    QualName,
+    Text,
+    TreeDom,
+)
+from ._rustlib.iterators import (
+    Ancestors,
+    Children,
+    Descendants,
+    EdgeTraverse,
+    FirstChildren,
+    Iterator,
+    LastChildren,
+    NextSiblings,
+    PrevSiblings,
+    Traverse,
+)
 
-__all__ = ["dom"]
+__all__ = [
+    "Ancestors",
+    "BaseNode",
+    "Children",
+    "Comment",
+    "Descendants",
+    "Doctype",
+    "Document",
+    "EdgeTraverse",
+    "Element",
+    "ElementAttrs",
+    "FirstChildren",
+    "Iterator",
+    "LastChildren",
+    "NextSiblings",
+    "PrevSiblings",
+    "ProcessingInstruction",
+    "QualName",
+    "Text",
+    "Traverse",
+    "TreeDom",
+]

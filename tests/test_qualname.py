@@ -1,4 +1,4 @@
-from markupever.dom import QualName
+from markupever import QualName
 
 
 def test_new():

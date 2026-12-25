@@ -80,3 +80,297 @@ impl PyIterator {
         None
     }
 }
+
+macro_rules! define_axis_iterators {
+    ($(
+        #[$meta:meta]
+        $structname:ident => $pyname:literal ($init_step:path, $next_step:path),
+    )+) => {
+        $(
+            #[$meta]
+            #[pyo3::pyclass(name = $pyname, module = "markupever.iterators", immutable_type, frozen)]
+            pub struct $structname {
+                treedom: lock::ArcMutex<treedom::TreeDom>,
+                next: parking_lot::Mutex<Option<indextree::NodeId>>,
+            }
+
+            impl $structname {
+                /// Creates a new iterator starting from the node identified by `state`.
+                pub fn new(state: &dom::NodeState) -> Self {
+                    let next = {
+                        let dom = state.treedom.lock();
+                        let arena = dom.arena();
+                        if state.node_id.is_removed(arena) {
+                            None
+                        } else {
+                            $init_step(state.node_id, arena)
+                        }
+                    };
+
+                    Self {
+                        treedom: state.treedom.clone(),
+                        next: parking_lot::Mutex::new(next),
+                    }
+                }
+            }
+
+            #[pyo3::pymethods]
+            impl $structname {
+                /// Creates a new iterator over this axis starting at `node`.
+                #[new]
+                fn __new__(node: &dom::PyBaseNode) -> Self {
+                    Self::new(&node.0)
+                }
+
+                /// Returns `self`, satisfying the Python iterator protocol.
+                fn __iter__(slf: pyo3::PyRef<'_, Self>) -> pyo3::PyRef<'_, Self> {
+                    slf
+                }
+
+                /// Returns the next node along this axis, or raises `StopIteration`.
+                fn __next__(&self) -> Option<dom::NodeState> {
+                    let mut cursor = self.next.lock();
+                    let id = (*cursor)?;
+
+                    let dom = self.treedom.lock();
+                    let arena = dom.arena();
+                    let Some(data) = arena.get_data(id) else {
+                        *cursor = None;
+                        return None;
+                    };
+
+                    *cursor = $next_step(id, arena);
+
+                    // SAFETY: `id` was verified live via `arena.get_data(id)` while holding
+                    // the arena lock, and `node_type` matches the live `NodeData`.
+                    Some(unsafe {
+                        dom::NodeState::new_unchecked(
+                            self.treedom.clone(),
+                            id,
+                            dom::NodeType::new(data),
+                        )
+                    })
+                }
+            }
+        )+
+    };
+}
+
+define_axis_iterators!(
+    /// Iterates over the ancestors (parents) of a node, excluding the starting node.
+    PyAncestors => "Ancestors" (indextree::NodeId::parent, indextree::NodeId::parent),
+    /// Iterates over the preceding siblings of a node, excluding the starting node.
+    PyPrevSiblings => "PrevSiblings" (indextree::NodeId::previous_sibling, indextree::NodeId::previous_sibling),
+    /// Iterates over the following siblings of a node, excluding the starting node.
+    PyNextSiblings => "NextSiblings" (indextree::NodeId::next_sibling, indextree::NodeId::next_sibling),
+    /// Iterates by repeatedly stepping into `first_child`, excluding the starting node.
+    PyFirstChildren => "FirstChildren" (indextree::NodeId::first_child, indextree::NodeId::first_child),
+    /// Iterates by repeatedly stepping into `last_child`, excluding the starting node.
+    PyLastChildren => "LastChildren" (indextree::NodeId::last_child, indextree::NodeId::last_child),
+    /// Iterates over the direct children of a node in order.
+    PyChildren => "Children" (indextree::NodeId::first_child, indextree::NodeId::next_sibling),
+);
+
+/// Open or close edge yielded by `Traverse`.
+#[pyo3::pyclass(name = "EdgeTraverse", module = "markupever.iterators", immutable_type, frozen)]
+pub struct PyEdgeTraverse {
+    node: dom::NodeState,
+    closed: bool,
+}
+
+#[pyo3::pymethods]
+impl PyEdgeTraverse {
+    /// The node associated with this traversal edge.
+    #[getter]
+    fn node(&self) -> dom::NodeState {
+        self.node.clone()
+    }
+
+    /// Whether this edge closes (`True`) or opens (`False`) `node`.
+    #[getter]
+    fn closed(&self) -> bool {
+        self.closed
+    }
+
+    /// Returns whether this edge equals `other` by `closed` flag and node equality.
+    fn __eq__(&self, other: &Self) -> bool {
+        self.closed == other.closed && self.node == other.node
+    }
+
+    /// Returns whether this edge differs from `other`.
+    fn __ne__(&self, other: &Self) -> bool {
+        !self.__eq__(other)
+    }
+
+    /// Returns a developer-facing string representation of this edge.
+    fn __repr__(&self) -> String {
+        use crate::python_repr::PythonRepr;
+
+        let kind = if self.closed { "closed" } else { "opened" };
+        let dom = self.node.treedom.lock();
+        let node_repr = match dom.arena().get_data(self.node.node_id) {
+            Some(x) => x.python_repr().into_string(),
+            None => "BaseNode(<no data - freed>)".to_string(),
+        };
+
+        format!("EdgeTraverse[{kind}]({node_repr})")
+    }
+}
+
+enum EdgeSign {
+    Open(indextree::NodeId),
+    Close(indextree::NodeId),
+}
+
+struct TraverseState {
+    root: Option<indextree::NodeId>,
+    edge: Option<EdgeSign>,
+}
+
+impl TraverseState {
+    fn new(state: &dom::NodeState) -> Self {
+        let dom = state.treedom.lock();
+        let root = (!state.node_id.is_removed(dom.arena())).then_some(state.node_id);
+        Self { root, edge: None }
+    }
+}
+
+fn advance_traverse(
+    arena: &treedom::Arena,
+    state: &mut TraverseState,
+) -> Option<(indextree::NodeId, dom::NodeType, bool)> {
+    let (next_edge, closed) = match state.edge {
+        None => {
+            let root = state.root?;
+            (EdgeSign::Open(root), false)
+        }
+        Some(EdgeSign::Open(id)) => match id.first_child(arena) {
+            Some(child) => (EdgeSign::Open(child), false),
+            None => (EdgeSign::Close(id), true),
+        },
+        Some(EdgeSign::Close(id)) => {
+            if state.root == Some(id) {
+                state.root = None;
+                state.edge = None;
+                return None;
+            }
+            if let Some(sibling) = id.next_sibling(arena) {
+                (EdgeSign::Open(sibling), false)
+            } else if let Some(parent) = id.parent(arena) {
+                (EdgeSign::Close(parent), true)
+            } else {
+                state.root = None;
+                state.edge = None;
+                return None;
+            }
+        }
+    };
+
+    let id = match next_edge {
+        EdgeSign::Open(id) | EdgeSign::Close(id) => id,
+    };
+
+    let Some(data) = arena.get_data(id) else {
+        state.root = None;
+        state.edge = None;
+        return None;
+    };
+
+    state.edge = Some(next_edge);
+    Some((id, dom::NodeType::new(data), closed))
+}
+
+/// Depth-first iterator yielding `EdgeTraverse` open/close events for a subtree.
+#[pyo3::pyclass(name = "Traverse", module = "markupever.iterators", immutable_type, frozen)]
+pub struct PyTraverse {
+    treedom: lock::ArcMutex<treedom::TreeDom>,
+    state: parking_lot::Mutex<TraverseState>,
+}
+
+impl PyTraverse {
+    /// Creates a new [`PyTraverse`] iterator rooted at `state`.
+    pub fn new(state: &dom::NodeState) -> Self {
+        Self {
+            treedom: state.treedom.clone(),
+            state: parking_lot::Mutex::new(TraverseState::new(state)),
+        }
+    }
+}
+
+#[pyo3::pymethods]
+impl PyTraverse {
+    /// Creates a new `Traverse` iterator over the subtree rooted at `node`.
+    #[new]
+    fn __new__(node: &dom::PyBaseNode) -> Self {
+        Self::new(&node.0)
+    }
+
+    /// Returns `self`, satisfying the Python iterator protocol.
+    fn __iter__(slf: pyo3::PyRef<'_, Self>) -> pyo3::PyRef<'_, Self> {
+        slf
+    }
+
+    /// Returns the next `EdgeTraverse` event in the subtree, or raises `StopIteration`.
+    fn __next__(&self) -> Option<PyEdgeTraverse> {
+        let mut state = self.state.lock();
+        let dom = self.treedom.lock();
+        let (id, node_type, closed) = advance_traverse(dom.arena(), &mut state)?;
+
+        // SAFETY: `id` was verified live via `arena.get_data(id)` while holding the
+        // arena lock inside `advance_traverse`, and `node_type` matches its `NodeData`.
+        let node = unsafe { dom::NodeState::new_unchecked(self.treedom.clone(), id, node_type) };
+        Some(PyEdgeTraverse { node, closed })
+    }
+}
+
+/// Pre-order iterator over a node and all of its descendants.
+#[pyo3::pyclass(name = "Descendants", module = "markupever.iterators", immutable_type, frozen)]
+pub struct PyDescendants {
+    treedom: lock::ArcMutex<treedom::TreeDom>,
+    state: parking_lot::Mutex<TraverseState>,
+}
+
+impl PyDescendants {
+    /// Creates a new [`PyDescendants`] iterator rooted at `state` (inclusive of `state`).
+    pub fn new(state: &dom::NodeState) -> Self {
+        Self {
+            treedom: state.treedom.clone(),
+            state: parking_lot::Mutex::new(TraverseState::new(state)),
+        }
+    }
+}
+
+#[pyo3::pymethods]
+impl PyDescendants {
+    /// Creates a new `Descendants` iterator over `node` and its descendants.
+    #[new]
+    fn __new__(node: &dom::PyBaseNode) -> Self {
+        Self::new(&node.0)
+    }
+
+    /// Returns `self`, satisfying the Python iterator protocol.
+    fn __iter__(slf: pyo3::PyRef<'_, Self>) -> pyo3::PyRef<'_, Self> {
+        slf
+    }
+
+    /// Returns the next node in pre-order (starting with `self`), or raises `StopIteration`.
+    fn __next__(&self) -> Option<dom::NodeState> {
+        let mut state = self.state.lock();
+        let dom = self.treedom.lock();
+        let arena = dom.arena();
+
+        while let Some((id, node_type, closed)) = advance_traverse(arena, &mut state) {
+            if closed {
+                continue;
+            }
+
+            // SAFETY: `id` was verified live via `arena.get_data(id)` while holding the
+            // arena lock inside `advance_traverse`, and `node_type` matches its `NodeData`.
+            return Some(unsafe {
+                dom::NodeState::new_unchecked(self.treedom.clone(), id, node_type)
+            });
+        }
+
+        None
+    }
+}

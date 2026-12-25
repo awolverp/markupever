@@ -26,9 +26,9 @@ pub enum NodeType {
 /// Thread-safe handle referencing a node in a [`treedom::TreeDom`] arena.
 #[derive(Debug, Clone)]
 pub struct NodeState {
-    pub(super) treedom: lock::ArcMutex<treedom::TreeDom>,
-    pub(super) node_id: indextree::NodeId,
-    pub(super) node_type: NodeType,
+    pub(in crate::python) treedom: lock::ArcMutex<treedom::TreeDom>,
+    pub(in crate::python) node_id: indextree::NodeId,
+    pub(in crate::python) node_type: NodeType,
 }
 
 #[derive(Debug, Clone, Copy, Default, strum::EnumString)]

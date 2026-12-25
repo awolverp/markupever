@@ -1,4 +1,4 @@
-from markupever.dom import BaseNode, Doctype, TreeDom
+from markupever import BaseNode, Doctype, TreeDom
 
 
 def test_properties():

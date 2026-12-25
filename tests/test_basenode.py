@@ -1,6 +1,6 @@
 import pytest
 
-from markupever.dom import BaseNode, Document, TreeDom
+from markupever import BaseNode, Document, TreeDom
 
 
 def test_treedom_and_tree():

@@ -2,7 +2,17 @@ import typing
 
 from typing_extensions import deprecated
 
-from .iterators import Iterator
+from .iterators import (
+    Ancestors,
+    Children,
+    Descendants,
+    FirstChildren,
+    Iterator,
+    LastChildren,
+    NextSiblings,
+    PrevSiblings,
+    Traverse,
+)
 
 __all__ = [
     "BaseNode",
@@ -186,6 +196,30 @@ class BaseNode:
     @property
     def has_siblings(self) -> bool:
         """Whether this node has at least one previous or next sibling."""
+
+    def children(self) -> Children:
+        """Returns an iterator over the direct children of this node, excluding `self`."""
+
+    def ancestors(self) -> Ancestors:
+        """Returns an iterator over the ancestors (parents) of this node, excluding `self`."""
+
+    def prev_siblings(self) -> PrevSiblings:
+        """Returns an iterator over the preceding siblings of this node, excluding `self`."""
+
+    def next_siblings(self) -> NextSiblings:
+        """Returns an iterator over the following siblings of this node, excluding `self`."""
+
+    def first_children(self) -> FirstChildren:
+        """Returns an iterator stepping down each `first_child`, excluding `self`."""
+
+    def last_children(self) -> LastChildren:
+        """Returns an iterator stepping down each `last_child`, excluding `self`."""
+
+    def traverse(self) -> Traverse:
+        """Returns a depth-first open/close edge iterator over this node's subtree, including `self`."""
+
+    def descendants(self) -> Descendants:
+        """Returns a pre-order iterator over this node and all of its descendants, including `self`."""
 
     def serialize_bytes(
         self,

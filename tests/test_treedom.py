@@ -1,6 +1,6 @@
 import pytest
 
-from markupever.dom import Comment, Doctype, Document, Element, ProcessingInstruction, QualName, Text, TreeDom
+from markupever import Comment, Doctype, Document, Element, ProcessingInstruction, QualName, Text, TreeDom
 
 
 def test_new():

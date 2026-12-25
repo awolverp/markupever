@@ -42,4 +42,31 @@ pub mod dom_module {
 pub mod iterators_module {
     #[pymodule_export]
     use super::iterators::PyIterator;
+
+    #[pymodule_export]
+    use super::iterators::PyAncestors;
+
+    #[pymodule_export]
+    use super::iterators::PyPrevSiblings;
+
+    #[pymodule_export]
+    use super::iterators::PyNextSiblings;
+
+    #[pymodule_export]
+    use super::iterators::PyFirstChildren;
+
+    #[pymodule_export]
+    use super::iterators::PyLastChildren;
+
+    #[pymodule_export]
+    use super::iterators::PyChildren;
+
+    #[pymodule_export]
+    use super::iterators::PyEdgeTraverse;
+
+    #[pymodule_export]
+    use super::iterators::PyTraverse;
+
+    #[pymodule_export]
+    use super::iterators::PyDescendants;
 }

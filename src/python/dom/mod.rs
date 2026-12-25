@@ -22,7 +22,7 @@ use crate::treedom;
 #[pyo3::pyclass(name = "BaseNode", module = "markupever.dom", immutable_type, frozen, subclass)]
 #[derive(Clone)]
 #[repr(transparent)]
-pub struct PyBaseNode(NodeState);
+pub struct PyBaseNode(pub(in crate::python) NodeState);
 
 macro_rules! define_node_children {
     ($(#[$meta:meta] $structname:ident => $pyname:literal,)+) => {
@@ -128,6 +128,54 @@ impl PyBaseNode {
     #[inline(always)]
     fn has_siblings(&self) -> bool {
         self.0.has_siblings()
+    }
+
+    /// Returns an iterator over the direct children of this node.
+    #[inline(always)]
+    fn children(&self) -> iterators::PyChildren {
+        iterators::PyChildren::new(&self.0)
+    }
+
+    /// Returns an iterator over the ancestors (parents) of this node, excluding `self`.
+    #[inline(always)]
+    fn ancestors(&self) -> iterators::PyAncestors {
+        iterators::PyAncestors::new(&self.0)
+    }
+
+    /// Returns an iterator over the preceding siblings of this node, excluding `self`.
+    #[inline(always)]
+    fn prev_siblings(&self) -> iterators::PyPrevSiblings {
+        iterators::PyPrevSiblings::new(&self.0)
+    }
+
+    /// Returns an iterator over the following siblings of this node, excluding `self`.
+    #[inline(always)]
+    fn next_siblings(&self) -> iterators::PyNextSiblings {
+        iterators::PyNextSiblings::new(&self.0)
+    }
+
+    /// Returns an iterator stepping down each `first_child`, excluding `self`.
+    #[inline(always)]
+    fn first_children(&self) -> iterators::PyFirstChildren {
+        iterators::PyFirstChildren::new(&self.0)
+    }
+
+    /// Returns an iterator stepping down each `last_child`, excluding `self`.
+    #[inline(always)]
+    fn last_children(&self) -> iterators::PyLastChildren {
+        iterators::PyLastChildren::new(&self.0)
+    }
+
+    /// Returns a depth-first open/close edge iterator over this node's subtree.
+    #[inline(always)]
+    fn traverse(&self) -> iterators::PyTraverse {
+        iterators::PyTraverse::new(&self.0)
+    }
+
+    /// Returns a pre-order iterator over this node and all of its descendants.
+    #[inline(always)]
+    fn descendants(&self) -> iterators::PyDescendants {
+        iterators::PyDescendants::new(&self.0)
     }
 
     /// Serializes this node and its subtree to UTF-8 bytes.

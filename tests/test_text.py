@@ -1,4 +1,4 @@
-from markupever.dom import BaseNode, Text, TreeDom
+from markupever import BaseNode, Text, TreeDom
 
 
 def test_content():

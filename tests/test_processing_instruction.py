@@ -1,4 +1,4 @@
-from markupever.dom import BaseNode, ProcessingInstruction, TreeDom
+from markupever import BaseNode, ProcessingInstruction, TreeDom
 
 
 def test_data_and_target():
