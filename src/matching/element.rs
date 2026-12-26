@@ -64,20 +64,9 @@ impl<'a> ElementRef<'a> {
         }
     }
 
-    /// Returns a reference to the owning [`treedom::TreeDom`].
-    #[inline(always)]
-    pub fn dom(&self) -> &'a treedom::TreeDom {
-        self.dom
-    }
-
-    /// Returns the arena identifier of the referenced element node.
-    #[inline(always)]
-    pub fn node_id(&self) -> indextree::NodeId {
-        self.node_id
-    }
-
     /// Returns a reference to the underlying [`treedom::Element`].
     #[inline(always)]
+    #[allow(dead_code)] // used in tests
     pub fn element(&self) -> &'a treedom::Element {
         self.element
     }

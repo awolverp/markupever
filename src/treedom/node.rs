@@ -12,7 +12,7 @@ pub type AtomicTendril = tendril::Tendril<tendril::fmt::UTF8, tendril::Atomic>;
 
 /// Converts a non-atomic `StrTendril` into [`AtomicTendril`].
 /// Zero-copy for inline or uniquely owned tendrils.
-#[inline(always)]
+#[inline]
 pub fn into_atomic_tendril(t: html5ever::tendril::StrTendril) -> AtomicTendril {
     t.into_send().into()
 }
@@ -125,13 +125,13 @@ pub struct ElementAttrs {
     classes_cache: cell::OnceCell<Box<[html5ever::LocalName]>>,
 }
 
-#[inline(always)]
+#[inline]
 fn is_id_attr(name: &html5ever::QualName) -> bool {
     name.local == html5ever::local_name!("id")
         && (name.ns == html5ever::ns!() || name.ns == html5ever::ns!(xml))
 }
 
-#[inline(always)]
+#[inline]
 fn is_class_attr(name: &html5ever::QualName) -> bool {
     name.local == html5ever::local_name!("class") && name.ns == html5ever::ns!()
 }
@@ -330,7 +330,7 @@ impl ElementAttrs {
     }
 
     /// Returns an iterator over `(QualName, AtomicTendril)` attribute pairs in insertion order.
-    #[inline(always)]
+    #[inline]
     pub fn iter<'a>(&'a self) -> std::slice::Iter<'a, (html5ever::QualName, AtomicTendril)> {
         self.attrs.iter()
     }

@@ -11,6 +11,8 @@ pub use node::ElementAttrs;
 pub use node::NodeData;
 pub use node::ProcessingInstruction;
 pub use node::Text;
+
+#[allow(unused_imports)]
 pub use node::into_atomic_tendril;
 
 mod namespaces;
@@ -27,6 +29,9 @@ pub use parser::ParserSink;
 pub use parser::create_html_document_parser;
 pub use parser::create_html_fragment_parser;
 pub use parser::create_xml_document_parser;
+
+mod lossy_utf8;
+pub use lossy_utf8::LossyUtf8Decoder;
 
 #[cfg(test)]
 mod tests;
@@ -86,9 +91,6 @@ impl From<html5ever::interface::QuirksMode> for QuirksMode {
 /// Shorthand for `indextree::Arena<NodeData>`
 pub type Arena = indextree::Arena<NodeData>;
 
-/// Shorthand for `indextree::Node<NodeData>`
-pub type Node = indextree::Node<NodeData>;
-
 /// An arena-backed DOM tree stored in an [`indextree::Arena`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TreeDom {
@@ -109,7 +111,7 @@ pub struct TreeDom {
 
 impl TreeDom {
     /// Creates a new [`TreeDom`] initialized with a single `root` node.
-    #[inline(always)]
+    #[inline]
     pub fn new(
         root: impl Into<NodeData>,
         namespaces: NamespaceMap,
@@ -136,31 +138,31 @@ impl TreeDom {
     }
 
     /// Returns a shared reference to the DOM's [`NamespaceMap`].
-    #[inline(always)]
+    #[inline]
     pub fn namespaces(&self) -> &NamespaceMap {
         &self.namespaces
     }
 
     /// Returns a mutable reference to the DOM's [`NamespaceMap`].
-    #[inline(always)]
+    #[inline]
     pub fn namespaces_mut(&mut self) -> &mut NamespaceMap {
         &mut self.namespaces
     }
 
     /// Returns the [`indextree::NodeId`] of the root node within the arena.
-    #[inline(always)]
+    #[inline]
     pub fn root(&self) -> indextree::NodeId {
         self.root
     }
 
     /// Returns a shared reference to the DOM's [`Arena`].
-    #[inline(always)]
+    #[inline]
     pub fn arena(&self) -> &Arena {
         &self.arena
     }
 
     /// Returns a mutable reference to the DOM's [`Arena`].
-    #[inline(always)]
+    #[inline]
     pub fn arena_mut(&mut self) -> &mut Arena {
         &mut self.arena
     }

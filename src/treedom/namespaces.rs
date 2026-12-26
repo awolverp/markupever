@@ -19,20 +19,20 @@ pub struct NamespaceMap(std::collections::HashMap<html5ever::Prefix, PrefixBindi
 
 impl NamespaceMap {
     /// Returns `true` if the map contains no prefix bindings.
-    #[inline(always)]
+    #[inline]
     pub fn is_empty(&self) -> bool {
         self.0.is_empty()
     }
 
     /// Returns `true` if the map contains at least one active binding for `prefix`.
-    #[inline(always)]
+    #[inline]
     pub fn contains(&self, prefix: &html5ever::Prefix) -> bool {
         self.0.contains_key(prefix)
     }
 
     /// Returns an iterator over all active namespaces currently bound to `prefix`,
     /// in first-insertion order without allocating.
-    #[inline(always)]
+    #[inline]
     pub fn get(
         &self,
         prefix: &html5ever::Prefix,

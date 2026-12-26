@@ -44,7 +44,7 @@ impl<'i> selectors::parser::Parser<'i> for Parser<'i> {
         true
     }
 
-    #[inline(always)]
+    #[inline]
     fn is_is_alias(&self, name: &str) -> bool {
         name.eq_ignore_ascii_case("-webkit-any") || name.eq_ignore_ascii_case("-moz-any")
     }

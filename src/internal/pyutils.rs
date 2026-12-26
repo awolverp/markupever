@@ -1,16 +1,5 @@
-/// Type alias for `pyo3::Py<pyo3::PyAny>`
-pub type PyObject = pyo3::Py<pyo3::PyAny>;
-
 /// Type alias for `pyo3::Bound<'a, pyo3::PyAny>`
 pub type BoundObject<'a> = pyo3::Bound<'a, pyo3::PyAny>;
-
-/// Type alias for `&'a pyo3::Bound<'a, pyo3::types::PyTuple>`.
-/// Use it directly as `*args` argument type.
-pub type ArgsType<'a> = &'a pyo3::Bound<'a, pyo3::types::PyTuple>;
-
-/// Type alias for `&'a pyo3::Bound<'a, pyo3::types::PyDict>`.
-/// Use it directly as `**kwds` argument type.
-pub type KwdsType<'a> = &'a pyo3::Bound<'a, pyo3::types::PyDict>;
 
 /// Borrow the cached UTF-8 buffer of a Python `str`.
 ///
@@ -127,79 +116,6 @@ where
     }
 
     Ok(pyo3::Bound::from_owned_ptr(py, dict))
-}
-
-/// Converts iterators into PyTuple using pyo3 FFI.
-///
-/// If we create a temporary `Vec<T>` and return, pyo3 itself is responsible
-/// to convert it to PyList, which has `O(n^2)` overhead. With `iterator_to_tuple`
-/// we can directly convert everything into *PyTuple*.
-///
-/// See also [`iterator_to_list`].
-///
-/// # Safety
-/// The items returned by the iterator must be non-null *owned* pointers, not borrowed.
-#[inline]
-pub unsafe fn iterator_to_tuple<
-    'py,
-    I: Iterator<Item = pyo3::PyResult<*mut pyo3::ffi::PyObject>>,
->(
-    py: pyo3::Python<'py>,
-    len: isize,
-    iter: I,
-) -> pyo3::PyResult<pyo3::Bound<'py, pyo3::PyAny>> {
-    if len < 0 {
-        return Err(pyo3::exceptions::PyValueError::new_err("tuple length must be non-negative"));
-    }
-
-    let tuple = pyo3::ffi::PyTuple_New(len);
-    if tuple.is_null() {
-        return Err(pyo3::PyErr::fetch(py));
-    }
-
-    let mut count: isize = 0;
-
-    for item in iter {
-        let ptr = match item {
-            Ok(ptr) => ptr,
-            Err(err) => {
-                pyo3::ffi::Py_DECREF(tuple);
-                return Err(err);
-            }
-        };
-
-        if count >= len {
-            pyo3::ffi::Py_XDECREF(ptr);
-            pyo3::ffi::Py_DECREF(tuple);
-            return Err(pyo3::exceptions::PyValueError::new_err(
-                "iterator yielded more items than expected tuple length",
-            ));
-        }
-
-        if ptr.is_null() {
-            pyo3::ffi::Py_DECREF(tuple);
-            return Err(pyo3::exceptions::PyRuntimeError::new_err(
-                "null PyObject pointer in tuple iterator",
-            ));
-        }
-
-        if pyo3::ffi::PyTuple_SetItem(tuple, count, ptr) == -1 {
-            let err = pyo3::PyErr::fetch(py);
-            pyo3::ffi::Py_DECREF(tuple);
-            return Err(err);
-        }
-
-        count += 1;
-    }
-
-    if count != len {
-        pyo3::ffi::Py_DECREF(tuple);
-        return Err(pyo3::exceptions::PyValueError::new_err(
-            "iterator yielded fewer items than expected tuple length",
-        ));
-    }
-
-    Ok(pyo3::Bound::from_owned_ptr(py, tuple))
 }
 
 /// Converts iterators into PyList using pyo3 FFI.

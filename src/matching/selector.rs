@@ -85,12 +85,6 @@ impl precomputed_hash::PrecomputedHash for SelectorTendril {
 pub struct SelectorLocalName(html5ever::LocalName, u32);
 
 impl SelectorLocalName {
-    /// Returns the local name as a string slice.
-    #[inline(always)]
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
-
     /// Returns a reference to the wrapped [`html5ever::LocalName`].
     #[inline(always)]
     pub fn as_localname(&self) -> &html5ever::LocalName {

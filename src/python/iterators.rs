@@ -376,7 +376,7 @@ impl PyDescendants {
 }
 
 /// Matches Python's `str.strip()` whitespace definition (Unicode whitespace plus ASCII `\x1c`–`\x1f`).
-#[inline(always)]
+#[inline]
 pub(super) fn is_py_whitespace(c: char) -> bool {
     c.is_whitespace() || matches!(c, '\x1c' | '\x1d' | '\x1e' | '\x1f')
 }

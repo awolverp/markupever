@@ -118,7 +118,7 @@ impl SelectState {
 /// Nodes pushed onto `stack` earlier may have been removed or detached by Python code
 /// between `__next__` calls. Checking `arena.get_data(id)` also guards against arena
 /// slot reuse via `indextree`'s generation stamp.
-#[inline(always)]
+#[inline]
 fn pop_attached(
     stack: &mut Vec<indextree::NodeId>,
     arena: &treedom::Arena,

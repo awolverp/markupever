@@ -51,7 +51,7 @@ pub enum InsertPosition {
 
 impl NodeType {
     /// Maps a [`treedom::NodeData`] value to its corresponding [`NodeType`].
-    #[inline(always)]
+    #[inline]
     pub fn new(data: &treedom::NodeData) -> Self {
         match data {
             treedom::NodeData::Document(..) => NodeType::Document,
@@ -139,7 +139,7 @@ impl NodeState {
     ///
     /// `node_id` must refer to a live node in `treedom`, and `node_type` must
     /// match the actual [`treedom::NodeData`] variant stored at `node_id`.
-    #[inline(always)]
+    #[inline]
     pub unsafe fn new_unchecked(
         treedom: lock::ArcMutex<treedom::TreeDom>,
         node_id: indextree::NodeId,

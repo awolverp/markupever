@@ -1,5 +1,6 @@
 //! Helpers for building Python `__repr__` strings directly into a single buffer
 //! without allocating intermediate argument lists.
+#![allow(dead_code)]
 
 use std::borrow::Cow;
 use std::fmt;

@@ -32,11 +32,11 @@ pub trait Indent: Clone {
     /// Called when an element is entered, before its opening line is rendered.
     ///
     /// `has_next_sibling` is only meaningful when [`Indent::NEEDS_SIBLINGS`] is `true`.
-    #[inline(always)]
+    #[inline]
     fn enter(&mut self, _has_next_sibling: bool) {}
 
     /// Called after the closing line of the innermost element has been rendered.
-    #[inline(always)]
+    #[inline]
     fn leave(&mut self) {}
 
     /// Appends the prefix of a `line` of the innermost element to `out`.
@@ -55,14 +55,14 @@ pub struct SpaceIndent {
 
 impl SpaceIndent {
     /// Creates a strategy using `width` spaces per nesting level.
-    #[inline(always)]
+    #[inline]
     pub const fn new(width: u16) -> Self {
         Self { width }
     }
 }
 
 impl Indent for SpaceIndent {
-    #[inline(always)]
+    #[inline]
     fn enabled(&self) -> bool {
         self.width > 0
     }
@@ -85,7 +85,7 @@ pub struct TreeIndent {
 
 impl TreeIndent {
     /// Creates a tree strategy. With `ignore_root`, outermost elements get no guide.
-    #[inline(always)]
+    #[inline]
     pub const fn new(ignore_root: bool) -> Self {
         Self { siblings: Vec::new(), ignore_root }
     }
@@ -95,7 +95,7 @@ impl Indent for TreeIndent {
     const NEEDS_SIBLINGS: bool = true;
     const HIDE_BLOCK_CLOSE: bool = true;
 
-    #[inline(always)]
+    #[inline]
     fn enabled(&self) -> bool {
         true
     }
@@ -150,7 +150,7 @@ struct IndentToken<I: Indent> {
 
 impl<I: Indent> IndentToken<I> {
     /// Creates a new [`IndentToken`] driven by `style`.
-    #[inline(always)]
+    #[inline]
     fn new(style: I) -> Self {
         Self { style, nested: 0, ignore_end: 0, newline: false, buf: String::new() }
     }
@@ -240,7 +240,7 @@ impl<I: Indent> IndentToken<I> {
     }
 
     /// Marks the next closing tag write to skip emitting a leading newline/prefix.
-    #[inline(always)]
+    #[inline]
     fn ignore_end(&mut self) {
         self.ignore_end += 1;
     }
@@ -381,24 +381,16 @@ impl<I: Indent> Serializer<'_, I> {
     }
 }
 
-impl<'d> Serializer<'d, SpaceIndent> {
-    /// Creates a new [`Serializer`] targeting `node_id` in `dom`, indenting with `indent` spaces per level.
-    #[inline(always)]
-    pub fn new(dom: &'d TreeDom, node_id: indextree::NodeId, indent: u16) -> Self {
-        Self::with_indent(dom, node_id, SpaceIndent::new(indent))
-    }
-}
-
 impl<'d, I: Indent> Serializer<'d, I> {
     /// Creates a new [`Serializer`] targeting `node_id` in `dom` with a custom [`Indent`] strategy.
-    #[inline(always)]
+    #[inline]
     pub fn with_indent(dom: &'d TreeDom, node_id: indextree::NodeId, indent: I) -> Self {
         Self { dom, node_id, indent }
     }
 }
 
 /// Yields every item from `iter` except the last one, using [`Iterator::scan`].
-#[inline(always)]
+#[inline]
 fn skip_last<T>(mut iter: impl Iterator<Item = T>) -> impl Iterator<Item = T> {
     let last = iter.next();
     iter.scan(last, |state, item| state.replace(item))

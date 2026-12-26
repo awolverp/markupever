@@ -349,6 +349,7 @@ mod serializer {
     use crate::treedom::ProcessingInstruction;
     use crate::treedom::QuirksMode;
     use crate::treedom::Serializer;
+    use crate::treedom::SpaceIndent;
     use crate::treedom::Text;
     use crate::treedom::TreeDom;
 
@@ -383,7 +384,7 @@ mod serializer {
         let mut buf = Vec::new();
         html5ever::serialize::serialize(
             &mut buf,
-            &Serializer::new(dom, node_id, indent),
+            &Serializer::with_indent(dom, node_id, SpaceIndent::new(indent)),
             html5ever::serialize::SerializeOpts { traversal_scope, ..Default::default() },
         )
         .unwrap();
@@ -533,6 +534,7 @@ mod htmlparser {
     use crate::treedom::ProcessingInstruction;
     use crate::treedom::QuirksMode;
     use crate::treedom::Serializer;
+    use crate::treedom::SpaceIndent;
     use crate::treedom::Text;
     use crate::treedom::TreeDom;
     use crate::treedom::create_html_document_parser;
@@ -544,7 +546,7 @@ mod htmlparser {
         let mut buf = Vec::new();
         html5ever::serialize::serialize(
             &mut buf,
-            &Serializer::new(dom, dom.root, 0),
+            &Serializer::with_indent(dom, dom.root, SpaceIndent::new(0)),
             Default::default(),
         )
         .unwrap();
@@ -1096,6 +1098,7 @@ mod xmlparser {
     use crate::treedom::ProcessingInstruction;
     use crate::treedom::QuirksMode;
     use crate::treedom::Serializer;
+    use crate::treedom::SpaceIndent;
     use crate::treedom::Text;
     use crate::treedom::TreeDom;
     use crate::treedom::create_xml_document_parser;
@@ -1106,7 +1109,7 @@ mod xmlparser {
         let mut buf = Vec::new();
         xml5ever::serialize::serialize(
             &mut buf,
-            &Serializer::new(dom, dom.root, 0),
+            &Serializer::with_indent(dom, dom.root, SpaceIndent::new(0)),
             Default::default(),
         )
         .unwrap();

@@ -93,10 +93,10 @@ def test_serialize():
     div = dom.root.create_element("div")
     div.create_element("p").create_text("hi")
 
-    assert dom.serialize() == "<div><p>hi</p></div>"  # ty: ignore[deprecated]
-    assert dom.serialize_bytes() == b"<div><p>hi</p></div>"  # ty: ignore[deprecated]
-    assert dom.serialize(indent=2) == "<div>\n  <p>hi</p>\n</div>"  # ty: ignore[deprecated]
-    assert dom.serialize(document_kind="xml") == "<div><p>hi</p></div>"  # ty: ignore[deprecated]
+    assert dom.serialize() == "<div><p>hi</p></div>"
+    assert dom.serialize_bytes() == b"<div><p>hi</p></div>"
+    assert dom.serialize(indent=2) == "<div>\n  <p>hi</p>\n</div>"
+    assert dom.serialize(document_kind="xml") == "<div><p>hi</p></div>"
 
 
 def test_eq():

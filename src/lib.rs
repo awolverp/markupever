@@ -2,13 +2,12 @@
 #![allow(stable_features)] // optimize_attribute is stable since 1.102 nightly
 #![cfg_attr(feature = "nightly", feature(optimize_attribute))]
 
-// TODO: remove `pub` keywords to see unused things
-pub mod internal;
+mod internal;
 
-pub mod matching;
-pub mod treedom;
+mod matching;
+mod treedom;
 
-pub mod python_repr;
+mod python_repr;
 
 mod python;
 
@@ -55,6 +54,9 @@ mod _rustlib {
 
     #[pymodule_export]
     use super::python::matching_module;
+
+    #[pymodule_export]
+    use super::python::parser_module;
 
     #[pymodule_init]
     #[cold]

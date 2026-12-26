@@ -76,13 +76,21 @@ impl ParserSink {
     }
 
     /// Returns a shared borrow of the parse errors recorded while parsing.
+    #[inline]
     pub fn errors(&self) -> cell::Ref<'_, Vec<borrow::Cow<'static, str>>> {
         self.errors.borrow()
     }
 
     /// Returns the last 1-based line number reported by the parser (always `1` for XML).
+    #[inline]
     pub fn lineno(&self) -> u64 {
         self.lineno.get()
+    }
+
+    /// Returns the document's quirks mode (always [`QuirksMode::Off`] for XML).
+    #[inline]
+    pub fn quirks_mode(&self) -> QuirksMode {
+        self.dom.borrow().quirks_mode
     }
 }
 
@@ -150,37 +158,37 @@ impl html5ever::interface::TreeSink for ParserSink {
     type Handle = indextree::NodeId;
     type ElemName<'a> = cell::Ref<'a, html5ever::QualName>;
 
-    #[inline(always)]
+    #[inline]
     fn finish(self) -> Self::Output {
         self
     }
 
-    #[inline(always)]
+    #[inline]
     fn parse_error(&self, msg: borrow::Cow<'static, str>) {
         self.errors.borrow_mut().push(msg);
     }
 
-    #[inline(always)]
+    #[inline]
     fn set_current_line(&self, n: u64) {
         self.lineno.set(n);
     }
 
-    #[inline(always)]
+    #[inline]
     fn set_quirks_mode(&self, mode: html5ever::interface::QuirksMode) {
         self.dom.borrow_mut().quirks_mode = mode.into();
     }
 
-    #[inline(always)]
+    #[inline]
     fn get_document(&self) -> Self::Handle {
         self.dom.borrow().root
     }
 
-    #[inline(always)]
+    #[inline]
     fn same_node(&self, x: &Self::Handle, y: &Self::Handle) -> bool {
         x == y
     }
 
-    #[inline(always)]
+    #[inline]
     fn elem_name<'a>(&'a self, target: &'a Self::Handle) -> Self::ElemName<'a> {
         cell::Ref::map(self.dom.borrow(), |dom| match dom.arena.get_data(*target) {
             Some(node::NodeData::Element(el)) => &el.name,
@@ -188,7 +196,7 @@ impl html5ever::interface::TreeSink for ParserSink {
         })
     }
 
-    #[inline(always)]
+    #[inline]
     fn get_template_contents(&self, target: &Self::Handle) -> Self::Handle {
         match self.dom.borrow().arena.get_data(*target) {
             Some(node::NodeData::Element(el)) if el.template => *target,
@@ -196,7 +204,7 @@ impl html5ever::interface::TreeSink for ParserSink {
         }
     }
 
-    #[inline(always)]
+    #[inline]
     fn is_mathml_annotation_xml_integration_point(&self, target: &Self::Handle) -> bool {
         match self.dom.borrow().arena.get_data(*target) {
             Some(node::NodeData::Element(el)) => el.mathml_annotation_xml_integration_point,
@@ -354,7 +362,7 @@ impl html5ever::interface::TreeSink for ParserSink {
         clone_children(*option, content_id, &mut dom.arena);
     }
 
-    #[inline(always)]
+    #[inline]
     fn allow_declarative_shadow_roots(&self, _: &Self::Handle) -> bool {
         false
     }
@@ -410,7 +418,7 @@ fn append_before_sibling_node(
 }
 
 /// Returns `true` if `element` is an HTML-namespaced element with local name `local`.
-#[inline(always)]
+#[inline]
 fn is_html_tag(element: &node::Element, local: html5ever::LocalName) -> bool {
     element.name.ns == html5ever::ns!(html) && element.name.local == local
 }

@@ -30,6 +30,59 @@ pub struct IntoQualName(pub html5ever::QualName);
 #[repr(transparent)]
 pub struct IntoElementAttrs(pub treedom::ElementAttrs);
 
+/// Borrowed view over a [`BytesOrStr`] value, safe to pass across `py.detach`.
+#[derive(Clone, Copy)]
+pub enum BytesOrStrSlice<'a> {
+    /// Raw byte slice borrowed from Python `bytes`.
+    Bytes(&'a [u8]),
+    /// Valid UTF-8 string slice borrowed from Python `str`.
+    Str(&'a str),
+}
+
+/// Extracted Python `bytes` or `str` backing storage that keeps the buffer alive
+/// without copying while the GIL is released via `py.detach`.
+#[derive(pyo3::FromPyObject)]
+pub enum IntoBytesOrStr {
+    /// Backing storage of a Python `bytes` object.
+    Bytes(pyo3::pybacked::PyBackedBytes),
+    /// Backing storage of a Python `str` object.
+    Str(pyo3::pybacked::PyBackedStr),
+}
+
+/// Extracted parser configuration accepting `HtmlOptions`, `XmlOptions`, `"html"`, or `"xml"`.
+pub enum IntoParserOptions {
+    /// HTML5 parsing configuration.
+    Html(super::parser::PyHtmlOptions),
+    /// XML parsing configuration.
+    Xml(super::parser::PyXmlOptions),
+}
+
+impl Default for IntoParserOptions {
+    fn default() -> Self {
+        Self::Html(super::parser::PyHtmlOptions::default())
+    }
+}
+
+impl IntoBytesOrStr {
+    /// Returns a borrowed [`BytesOrStrSlice`] referencing the underlying buffer.
+    #[inline]
+    pub fn as_slice(&self) -> BytesOrStrSlice<'_> {
+        match self {
+            Self::Bytes(b) => BytesOrStrSlice::Bytes(b),
+            Self::Str(s) => BytesOrStrSlice::Str(s),
+        }
+    }
+
+    /// Returns the Python `len()` of this value (bytes for `bytes`, Unicode code points for `str`).
+    #[inline]
+    pub fn py_len(&self) -> usize {
+        match self {
+            Self::Bytes(b) => b.len(),
+            Self::Str(s) => s.chars().count(),
+        }
+    }
+}
+
 impl<T: std::str::FromStr + Default> Default for IntoFromStr<T> {
     fn default() -> Self {
         Self(T::default())
@@ -67,7 +120,7 @@ where
 {
     type Error = <T as pyo3::FromPyObject<'a, 'py>>::Error;
 
-    #[inline(always)]
+    #[inline]
     fn extract(
         obj: pyo3::prelude::Borrowed<'a, 'py, pyo3::prelude::PyAny>,
     ) -> Result<Self, Self::Error> {
@@ -224,5 +277,43 @@ impl<'a, 'py> pyo3::FromPyObject<'a, 'py> for IntoElementAttrs {
             "expected dict, list, tuple, or set, got {}",
             unsafe { pyutils::get_type_name(obj.py(), obj.as_ptr()) }
         )))
+    }
+}
+
+impl<'a, 'py> pyo3::FromPyObject<'a, 'py> for IntoParserOptions {
+    type Error = pyo3::PyErr;
+
+    fn extract(obj: pyo3::prelude::Borrowed<'a, 'py, pyo3::PyAny>) -> Result<Self, Self::Error> {
+        if let Ok(opts) = obj.cast::<super::parser::PyHtmlOptions>() {
+            return Ok(Self::Html(opts.get().clone()));
+        }
+
+        if let Ok(opts) = obj.cast::<super::parser::PyXmlOptions>() {
+            return Ok(Self::Xml(opts.get().clone()));
+        }
+
+        unsafe {
+            let ptr = obj.as_ptr();
+
+            if pyo3::ffi::PyUnicode_Check(ptr) != 0 {
+                let raw = pyutils::borrow_py_str_buffer(obj.py(), ptr)?;
+
+                if raw.eq_ignore_ascii_case("html") {
+                    return Ok(Self::Html(super::parser::PyHtmlOptions::default()));
+                }
+                if raw.eq_ignore_ascii_case("xml") {
+                    return Ok(Self::Xml(super::parser::PyXmlOptions::default()));
+                }
+
+                return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                    "invalid parser options: {raw:?} (expected 'html' or 'xml')"
+                )));
+            }
+
+            Err(pyo3::exceptions::PyTypeError::new_err(format!(
+                "expected HtmlOptions, XmlOptions, or str, got {}",
+                pyutils::get_type_name(obj.py(), ptr)
+            )))
+        }
     }
 }
