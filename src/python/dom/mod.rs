@@ -1,5 +1,4 @@
 mod node_state;
-pub use node_state::InsertPosition;
 pub use node_state::NodeState;
 pub use node_state::NodeType;
 
@@ -63,6 +62,7 @@ define_node_children!(
 /// identifiers for cache-friendly traversal and O(1) structural edits.
 #[pyo3::pyclass(name = "TreeDom", module = "markupever", immutable_type, frozen)]
 #[repr(transparent)]
+#[derive(Clone)]
 pub struct PyTreeDom(pub lock::ArcMutex<treedom::TreeDom>);
 
 #[pyo3::pymethods]
@@ -245,6 +245,26 @@ impl PyBaseNode {
         matching::select_one(&self.0, expr, offset)
     }
 
+    /// Removes this node and all of its descendants from the owning `TreeDom`.
+    fn remove(&self) -> pyo3::PyResult<()> {
+        let mut dom = self.0.treedom.lock();
+        dom.remove_subtree(self.0.node_id).map_err(|err| match err {
+            treedom::RemoveError::Removed => {
+                pyo3::exceptions::PyRuntimeError::new_err("the node has been removed.")
+            }
+            treedom::RemoveError::IsRoot => {
+                pyo3::exceptions::PyValueError::new_err("cannot remove the root document node")
+            }
+        })
+    }
+
+    /// Removes all children and descendants of this node while keeping it in place.
+    fn remove_children(&self) -> pyo3::PyResult<()> {
+        let mut dom = self.0.treedom.lock();
+        dom.remove_children(self.0.node_id)
+            .map_err(|_| pyo3::exceptions::PyRuntimeError::new_err("the node has been removed."))
+    }
+
     /// Serializes this node and its subtree to UTF-8 bytes.
     #[pyo3(signature=(indent=0, *, include_self=true, document_kind=None))]
     fn serialize_bytes(
@@ -319,14 +339,14 @@ impl PyDocument {
         public_id="",
         system_id="",
         *,
-        position=from_pyobject::IntoFromStr(InsertPosition::Append)
+        position=from_pyobject::IntoFromStr(treedom::InsertPosition::Append)
     ))]
     fn create_doctype(
         slf: pyo3::PyRef<'_, Self>,
         name: &str,
         public_id: &str,
         system_id: &str,
-        position: from_pyobject::IntoFromStr<InsertPosition>,
+        position: from_pyobject::IntoFromStr<treedom::InsertPosition>,
     ) -> pyo3::PyResult<NodeState> {
         let state = Self::to_inner(&slf);
 
@@ -336,7 +356,10 @@ impl PyDocument {
                 public_id: public_id.into(),
                 system_id: system_id.into(),
             },
-            validate_position!(position.0, InsertPosition::Append | InsertPosition::Prepend),
+            validate_position!(
+                position.0,
+                treedom::InsertPosition::Append | treedom::InsertPosition::Prepend
+            ),
         )
     }
 
@@ -344,18 +367,21 @@ impl PyDocument {
     #[pyo3(signature=(
         content,
         *,
-        position=from_pyobject::IntoFromStr(InsertPosition::Append)
+        position=from_pyobject::IntoFromStr(treedom::InsertPosition::Append)
     ))]
     fn create_comment(
         slf: pyo3::PyRef<'_, Self>,
         content: &str,
-        position: from_pyobject::IntoFromStr<InsertPosition>,
+        position: from_pyobject::IntoFromStr<treedom::InsertPosition>,
     ) -> pyo3::PyResult<NodeState> {
         let state = Self::to_inner(&slf);
 
         state.create_node(
             treedom::Comment(content.into()),
-            validate_position!(position.0, InsertPosition::Append | InsertPosition::Prepend),
+            validate_position!(
+                position.0,
+                treedom::InsertPosition::Append | treedom::InsertPosition::Prepend
+            ),
         )
     }
 
@@ -363,18 +389,21 @@ impl PyDocument {
     #[pyo3(signature=(
         content,
         *,
-        position=from_pyobject::IntoFromStr(InsertPosition::Append)
+        position=from_pyobject::IntoFromStr(treedom::InsertPosition::Append)
     ))]
     fn create_text(
         slf: pyo3::PyRef<'_, Self>,
         content: &str,
-        position: from_pyobject::IntoFromStr<InsertPosition>,
+        position: from_pyobject::IntoFromStr<treedom::InsertPosition>,
     ) -> pyo3::PyResult<NodeState> {
         let state = Self::to_inner(&slf);
 
         state.create_node(
             treedom::Text(content.into()),
-            validate_position!(position.0, InsertPosition::Append | InsertPosition::Prepend),
+            validate_position!(
+                position.0,
+                treedom::InsertPosition::Append | treedom::InsertPosition::Prepend
+            ),
         )
     }
 
@@ -385,7 +414,7 @@ impl PyDocument {
         template=false,
         mathml_annotation_xml_integration_point=false,
         *,
-        position=from_pyobject::IntoFromStr(InsertPosition::Append)
+        position=from_pyobject::IntoFromStr(treedom::InsertPosition::Append)
     ))]
     fn create_element(
         slf: pyo3::PyRef<'_, Self>,
@@ -393,7 +422,7 @@ impl PyDocument {
         attrs: from_pyobject::IntoElementAttrs,
         template: bool,
         mathml_annotation_xml_integration_point: bool,
-        position: from_pyobject::IntoFromStr<InsertPosition>,
+        position: from_pyobject::IntoFromStr<treedom::InsertPosition>,
     ) -> pyo3::PyResult<NodeState> {
         let state = Self::to_inner(&slf);
 
@@ -404,7 +433,10 @@ impl PyDocument {
                 template,
                 mathml_annotation_xml_integration_point,
             },
-            validate_position!(position.0, InsertPosition::Append | InsertPosition::Prepend),
+            validate_position!(
+                position.0,
+                treedom::InsertPosition::Append | treedom::InsertPosition::Prepend
+            ),
         )
     }
 
@@ -413,20 +445,38 @@ impl PyDocument {
         data,
         target,
         *,
-        position=from_pyobject::IntoFromStr(InsertPosition::Append)
+        position=from_pyobject::IntoFromStr(treedom::InsertPosition::Append)
     ))]
     fn create_processing_instruction(
         slf: pyo3::PyRef<'_, Self>,
         data: &str,
         target: &str,
-        position: from_pyobject::IntoFromStr<InsertPosition>,
+        position: from_pyobject::IntoFromStr<treedom::InsertPosition>,
     ) -> pyo3::PyResult<NodeState> {
         let state = Self::to_inner(&slf);
 
         state.create_node(
             treedom::ProcessingInstruction { data: data.into(), target: target.into() },
-            validate_position!(position.0, InsertPosition::Append | InsertPosition::Prepend),
+            validate_position!(
+                position.0,
+                treedom::InsertPosition::Append | treedom::InsertPosition::Prepend
+            ),
         )
+    }
+
+    /// Drains nodes from another `TreeDom` or `BaseNode` into this document.
+    #[pyo3(signature=(source, *, position=from_pyobject::IntoFromStr(treedom::InsertPosition::Append)))]
+    fn insert(
+        slf: pyo3::PyRef<'_, Self>,
+        source: from_pyobject::IntoInsertSource,
+        position: from_pyobject::IntoFromStr<treedom::InsertPosition>,
+    ) -> pyo3::PyResult<()> {
+        let state = Self::to_inner(&slf);
+        let pos = validate_position!(
+            position.0,
+            treedom::InsertPosition::Append | treedom::InsertPosition::Prepend
+        );
+        state.insert(source, pos)
     }
 }
 
@@ -634,10 +684,8 @@ impl PyElement {
         // accurate (decrementing the old prefix binding, registering the new one,
         // and inferring `document_kind` if it is still `Unknown`).
         if let Some((old_prefix, old_ns, new_prefix, new_ns)) = changed {
-            if let Some(prefix) = &old_prefix {
-                dom.namespaces_mut().remove_binding(prefix, &old_ns);
-            }
-            node_state::register_element_namespace(&mut dom, new_prefix.as_ref(), &new_ns);
+            dom.unregister_element_namespace(old_prefix.as_ref(), &old_ns);
+            dom.register_element_namespace(new_prefix.as_ref(), &new_ns);
         }
 
         Ok(())
@@ -761,14 +809,14 @@ impl PyElement {
         public_id="",
         system_id="",
         *,
-        position=from_pyobject::IntoFromStr(InsertPosition::Append)
+        position=from_pyobject::IntoFromStr(treedom::InsertPosition::Append)
     ))]
     fn create_doctype(
         slf: pyo3::PyRef<'_, Self>,
         name: &str,
         public_id: &str,
         system_id: &str,
-        position: from_pyobject::IntoFromStr<InsertPosition>,
+        position: from_pyobject::IntoFromStr<treedom::InsertPosition>,
     ) -> pyo3::PyResult<NodeState> {
         let state = Self::to_inner(&slf);
 
@@ -786,12 +834,12 @@ impl PyElement {
     #[pyo3(signature=(
         content,
         *,
-        position=from_pyobject::IntoFromStr(InsertPosition::Append)
+        position=from_pyobject::IntoFromStr(treedom::InsertPosition::Append)
     ))]
     fn create_comment(
         slf: pyo3::PyRef<'_, Self>,
         content: &str,
-        position: from_pyobject::IntoFromStr<InsertPosition>,
+        position: from_pyobject::IntoFromStr<treedom::InsertPosition>,
     ) -> pyo3::PyResult<NodeState> {
         let state = Self::to_inner(&slf);
 
@@ -802,12 +850,12 @@ impl PyElement {
     #[pyo3(signature=(
         content,
         *,
-        position=from_pyobject::IntoFromStr(InsertPosition::Append)
+        position=from_pyobject::IntoFromStr(treedom::InsertPosition::Append)
     ))]
     fn create_text(
         slf: pyo3::PyRef<'_, Self>,
         content: &str,
-        position: from_pyobject::IntoFromStr<InsertPosition>,
+        position: from_pyobject::IntoFromStr<treedom::InsertPosition>,
     ) -> pyo3::PyResult<NodeState> {
         let state = Self::to_inner(&slf);
 
@@ -821,7 +869,7 @@ impl PyElement {
         template=false,
         mathml_annotation_xml_integration_point=false,
         *,
-        position=from_pyobject::IntoFromStr(InsertPosition::Append)
+        position=from_pyobject::IntoFromStr(treedom::InsertPosition::Append)
     ))]
     fn create_element(
         slf: pyo3::PyRef<'_, Self>,
@@ -829,7 +877,7 @@ impl PyElement {
         attrs: from_pyobject::IntoElementAttrs,
         template: bool,
         mathml_annotation_xml_integration_point: bool,
-        position: from_pyobject::IntoFromStr<InsertPosition>,
+        position: from_pyobject::IntoFromStr<treedom::InsertPosition>,
     ) -> pyo3::PyResult<NodeState> {
         let state = Self::to_inner(&slf);
 
@@ -849,13 +897,13 @@ impl PyElement {
         data,
         target,
         *,
-        position=from_pyobject::IntoFromStr(InsertPosition::Append)
+        position=from_pyobject::IntoFromStr(treedom::InsertPosition::Append)
     ))]
     fn create_processing_instruction(
         slf: pyo3::PyRef<'_, Self>,
         data: &str,
         target: &str,
-        position: from_pyobject::IntoFromStr<InsertPosition>,
+        position: from_pyobject::IntoFromStr<treedom::InsertPosition>,
     ) -> pyo3::PyResult<NodeState> {
         let state = Self::to_inner(&slf);
 
@@ -863,6 +911,16 @@ impl PyElement {
             treedom::ProcessingInstruction { data: data.into(), target: target.into() },
             position.0,
         )
+    }
+
+    /// Drains nodes from another `TreeDom` or `BaseNode` relative to this element.
+    #[pyo3(signature=(source, *, position=from_pyobject::IntoFromStr(treedom::InsertPosition::Append)))]
+    fn insert(
+        slf: pyo3::PyRef<'_, Self>,
+        source: from_pyobject::IntoInsertSource,
+        position: from_pyobject::IntoFromStr<treedom::InsertPosition>,
+    ) -> pyo3::PyResult<()> {
+        Self::to_inner(&slf).insert(source, position.0)
     }
 }
 

@@ -1287,3 +1287,221 @@ mod xmlparser {
         );
     }
 }
+
+mod mutation_tests {
+    use crate::treedom::Document;
+    use crate::treedom::DocumentKind;
+    use crate::treedom::DrainError;
+    use crate::treedom::Element;
+    use crate::treedom::ElementAttrs;
+    use crate::treedom::InsertPosition;
+    use crate::treedom::NamespaceMap;
+    use crate::treedom::NodeData;
+    use crate::treedom::QuirksMode;
+    use crate::treedom::RemoveError;
+    use crate::treedom::Text;
+    use crate::treedom::TreeDom;
+
+    fn make_el(prefix: Option<&str>, ns: html5ever::Namespace, local: &str) -> NodeData {
+        NodeData::Element(Element {
+            name: html5ever::QualName::new(
+                prefix.map(html5ever::Prefix::from),
+                ns,
+                html5ever::LocalName::from(local),
+            ),
+            attrs: Box::new(ElementAttrs::default()),
+            template: false,
+            mathml_annotation_xml_integration_point: false,
+        })
+    }
+
+    fn empty_dom() -> TreeDom {
+        TreeDom::new(
+            Document,
+            NamespaceMap::default(),
+            None,
+            DocumentKind::Unknown,
+            QuirksMode::Off,
+        )
+    }
+
+    fn child_locals(dom: &TreeDom, parent: indextree::NodeId) -> Vec<String> {
+        parent
+            .children(dom.arena())
+            .map(|id| match dom.arena().get_data(id).unwrap() {
+                NodeData::Element(el) => el.name.local.to_string(),
+                NodeData::Text(t) => format!("#text:{}", t.0),
+                other => format!("{other:?}"),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn remove_subtree_frees_descendants_and_updates_namespaces() {
+        let mut dom = empty_dom();
+        let svg_prefix = html5ever::Prefix::from("s");
+
+        let div =
+            dom.root().append_value(make_el(None, html5ever::ns!(html), "div"), dom.arena_mut());
+        let g = div.append_value(make_el(Some("s"), html5ever::ns!(svg), "g"), dom.arena_mut());
+        dom.register_element_namespace(Some(&svg_prefix), &html5ever::ns!(svg));
+        let path = g.append_value(make_el(Some("s"), html5ever::ns!(svg), "path"), dom.arena_mut());
+        dom.register_element_namespace(Some(&svg_prefix), &html5ever::ns!(svg));
+        let txt = path.append_value(NodeData::Text(Text("hi".into())), dom.arena_mut());
+
+        assert_eq!(dom.arena().live_count(), 5);
+        assert!(dom.namespaces().contains(&svg_prefix));
+
+        assert_eq!(dom.remove_subtree(dom.root()), Err(RemoveError::IsRoot));
+        dom.remove_subtree(g).unwrap();
+
+        assert_eq!(dom.arena().live_count(), 2);
+        assert!(g.is_removed(dom.arena()));
+        assert!(path.is_removed(dom.arena()));
+        assert!(txt.is_removed(dom.arena()));
+        assert!(!dom.namespaces().contains(&svg_prefix));
+        assert_eq!(dom.remove_subtree(g), Err(RemoveError::Removed));
+    }
+
+    #[test]
+    fn remove_children_clears_descendants_and_keeps_node() {
+        let mut dom = empty_dom();
+        let svg_prefix = html5ever::Prefix::from("s");
+
+        let div =
+            dom.root().append_value(make_el(None, html5ever::ns!(html), "div"), dom.arena_mut());
+        let g = div.append_value(make_el(Some("s"), html5ever::ns!(svg), "g"), dom.arena_mut());
+        dom.register_element_namespace(Some(&svg_prefix), &html5ever::ns!(svg));
+        let leaf = g.append_value(NodeData::Text(Text("leaf".into())), dom.arena_mut());
+
+        // Leaf no-op succeeds.
+        dom.remove_children(leaf).unwrap();
+        assert_eq!(dom.arena().live_count(), 4);
+
+        // Removing children on `div` removes `g` and `leaf`, keeps `div`, clears prefix.
+        dom.remove_children(div).unwrap();
+        assert_eq!(dom.arena().live_count(), 2);
+        assert!(!div.is_removed(dom.arena()));
+        assert!(g.is_removed(dom.arena()));
+        assert!(leaf.is_removed(dom.arena()));
+        assert!(!dom.namespaces().contains(&svg_prefix));
+
+        // Clearing root removes `div`.
+        dom.remove_children(dom.root()).unwrap();
+        assert_eq!(dom.arena().live_count(), 1);
+        assert_eq!(dom.remove_children(div), Err(indextree::NodeError::Removed));
+    }
+
+    #[test]
+    fn drain_into_root_preserves_order_for_all_positions() {
+        for (pos, expected) in [
+            (InsertPosition::Append, vec!["existing", "a", "b", "c"]),
+            (InsertPosition::Prepend, vec!["a", "b", "c", "existing"]),
+        ] {
+            let mut dst = empty_dom();
+            let dst_root = dst.root();
+            dst_root.append_value(make_el(None, html5ever::ns!(html), "existing"), dst.arena_mut());
+
+            let mut src = empty_dom();
+            let src_root = src.root();
+            let a =
+                src_root.append_value(make_el(None, html5ever::ns!(html), "a"), src.arena_mut());
+            a.append_value(NodeData::Text(Text("nested".into())), src.arena_mut());
+            src_root.append_value(make_el(None, html5ever::ns!(html), "b"), src.arena_mut());
+            src_root.append_value(make_el(None, html5ever::ns!(html), "c"), src.arena_mut());
+
+            dst.drain_into(dst_root, pos, &mut src, src_root).unwrap();
+
+            assert_eq!(child_locals(&dst, dst_root), expected);
+            assert_eq!(src.arena().live_count(), 1);
+            assert!(src_root.first_child(src.arena()).is_none());
+            assert_eq!(dst.arena().live_count(), 6);
+        }
+
+        for (pos, expected) in [
+            (InsertPosition::After, vec!["prev", "mid", "a", "b", "c", "next"]),
+            (InsertPosition::Before, vec!["prev", "a", "b", "c", "mid", "next"]),
+        ] {
+            let mut dst = empty_dom();
+            let dst_root = dst.root();
+            dst_root.append_value(make_el(None, html5ever::ns!(html), "prev"), dst.arena_mut());
+            let mid =
+                dst_root.append_value(make_el(None, html5ever::ns!(html), "mid"), dst.arena_mut());
+            dst_root.append_value(make_el(None, html5ever::ns!(html), "next"), dst.arena_mut());
+
+            let mut src = empty_dom();
+            let src_root = src.root();
+            src_root.append_value(make_el(None, html5ever::ns!(html), "a"), src.arena_mut());
+            src_root.append_value(make_el(None, html5ever::ns!(html), "b"), src.arena_mut());
+            src_root.append_value(make_el(None, html5ever::ns!(html), "c"), src.arena_mut());
+
+            dst.drain_into(mid, pos, &mut src, src_root).unwrap();
+            assert_eq!(child_locals(&dst, dst_root), expected);
+        }
+    }
+
+    #[test]
+    fn drain_into_element_moves_subtree_and_namespaces() {
+        let mut dst = empty_dom();
+        let mut src = empty_dom();
+        let svg_prefix = html5ever::Prefix::from("s");
+
+        let wrap =
+            src.root().append_value(make_el(None, html5ever::ns!(html), "wrap"), src.arena_mut());
+        let g = wrap.append_value(make_el(Some("s"), html5ever::ns!(svg), "g"), src.arena_mut());
+        src.register_element_namespace(Some(&svg_prefix), &html5ever::ns!(svg));
+        let path = g.append_value(make_el(None, html5ever::ns!(html), "path"), src.arena_mut());
+        src.register_element_namespace(None, &html5ever::ns!(html));
+        wrap.append_value(make_el(None, html5ever::ns!(html), "keep"), src.arena_mut());
+
+        dst.drain_into(dst.root(), InsertPosition::Append, &mut src, g).unwrap();
+
+        assert_eq!(child_locals(&src, wrap), vec!["keep"]);
+        assert!(g.is_removed(src.arena()));
+        assert!(path.is_removed(src.arena()));
+        assert!(!src.namespaces().contains(&svg_prefix));
+
+        assert_eq!(child_locals(&dst, dst.root()), vec!["g"]);
+        let dst_g = dst.root().first_child(dst.arena()).unwrap();
+        assert_eq!(child_locals(&dst, dst_g), vec!["path"]);
+        assert!(dst.namespaces().contains(&svg_prefix));
+        assert_eq!(dst.document_kind, DocumentKind::Html);
+    }
+
+    #[test]
+    fn drain_into_handles_empty_removed_and_deep_trees() {
+        let mut dst = empty_dom();
+        let mut empty = empty_dom();
+        let empty_root = empty.root();
+        dst.drain_into(dst.root(), InsertPosition::Append, &mut empty, empty_root).unwrap();
+        assert_eq!(dst.arena().live_count(), 1);
+
+        let mut src = empty_dom();
+        let mut cur = src.root();
+        for _ in 0..2_000 {
+            cur = cur.append_value(make_el(None, html5ever::ns!(html), "d"), src.arena_mut());
+        }
+        cur.append_value(NodeData::Text(Text("end".into())), src.arena_mut());
+
+        let dst_root = dst.root();
+        let src_root = src.root();
+        dst.drain_into(dst_root, InsertPosition::Append, &mut src, src_root).unwrap();
+        assert_eq!(src.arena().live_count(), 1);
+        assert_eq!(dst.arena().live_count(), 2_002);
+
+        let leaf = src.root().append_value(NodeData::Text(Text("x".into())), src.arena_mut());
+        src.remove_subtree(leaf).unwrap();
+        assert_eq!(
+            dst.drain_into(dst_root, InsertPosition::Append, &mut src, leaf),
+            Err(DrainError::SourceRemoved)
+        );
+
+        let removed_dst =
+            dst.root().append_value(NodeData::Text(Text("y".into())), dst.arena_mut());
+        dst.remove_subtree(removed_dst).unwrap();
+        assert_eq!(
+            dst.drain_into(removed_dst, InsertPosition::Append, &mut src, src_root),
+            Err(DrainError::TargetRemoved)
+        );
+    }
+}

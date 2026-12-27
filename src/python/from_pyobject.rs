@@ -57,6 +57,15 @@ pub enum IntoParserOptions {
     Xml(super::parser::PyXmlOptions),
 }
 
+/// Extracted insertion source accepting a `TreeDom` (draining its root's children)
+/// or a `BaseNode` (draining the node itself, or its children if it is a `Document`).
+pub enum IntoInsertSource {
+    /// Source `TreeDom` whose root children will be drained.
+    TreeDom(super::dom::PyTreeDom),
+    /// Source `BaseNode` (or its children when `node_type` is `Document`) to drain.
+    Node(super::dom::NodeState),
+}
+
 impl Default for IntoParserOptions {
     fn default() -> Self {
         Self::Html(super::parser::PyHtmlOptions::default())
@@ -315,5 +324,24 @@ impl<'a, 'py> pyo3::FromPyObject<'a, 'py> for IntoParserOptions {
                 pyutils::get_type_name(obj.py(), ptr)
             )))
         }
+    }
+}
+
+impl<'a, 'py> pyo3::FromPyObject<'a, 'py> for IntoInsertSource {
+    type Error = pyo3::PyErr;
+
+    fn extract(obj: pyo3::prelude::Borrowed<'a, 'py, pyo3::PyAny>) -> Result<Self, Self::Error> {
+        if let Ok(dom) = obj.cast::<super::dom::PyTreeDom>() {
+            return Ok(Self::TreeDom(dom.get().clone()));
+        }
+
+        if let Ok(node) = obj.cast::<super::dom::PyBaseNode>() {
+            return Ok(Self::Node(node.get().0.clone()));
+        }
+
+        Err(pyo3::exceptions::PyTypeError::new_err(format!(
+            "expected TreeDom or BaseNode, got {}",
+            unsafe { pyutils::get_type_name(obj.py(), obj.as_ptr()) }
+        )))
     }
 }

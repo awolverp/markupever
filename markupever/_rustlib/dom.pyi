@@ -280,6 +280,29 @@ class BaseNode:
             OverflowError: If `offset` is negative.
         """
 
+    def remove(self) -> None:
+        """Removes this node and all of its descendants from the owning `TreeDom`.
+
+        descendant nodes are removed along with `self`. Because removed slots remain
+        in the arena until reused, `dom.live_count()` decreases while `len(dom)`
+        remains unchanged.
+
+        Raises:
+            ValueError: If `self` is the root `Document` node.
+            RuntimeError: If `self` has already been removed.
+        """
+
+    def remove_children(self) -> None:
+        """Removes all children and descendants of this node while keeping it in place.
+
+        Safe on the root `Document` node (clears the document) and a no-op on live leaf
+        nodes. Because removed slots remain in the arena until reused, `dom.live_count()`
+        decreases while `len(dom)` remains unchanged.
+
+        Raises:
+            RuntimeError: If `self` has already been removed.
+        """
+
     def serialize_bytes(
         self,
         indent: int = ...,
@@ -461,6 +484,37 @@ class Document(BaseNode):
             ValueError: If `position` is not a recognized dialect name.
             TypeError: If `position` is neither a `str` nor `None`.
             RuntimeError: If `self` has been removed or is no longer present in the treedom.
+        """
+
+    def insert(
+        self,
+        source: TreeDom | BaseNode,
+        *,
+        position: typing.Literal["append", "prepend"] | str = "append",
+    ) -> None:
+        """Drains nodes from another `TreeDom` or `BaseNode` into this document.
+
+        Moves node payloads out of `source` without cloning. When `source` is a `TreeDom`
+        or a `Document` node, its root's direct children (and their subtrees) are drained
+        and the source `Document` remains alive and empty. When `source` is a non-`Document`
+        `BaseNode`, that node and its descendants are drained and removed from `source`'s
+        DOM.
+
+        Tip:
+            A full HTML document's root child is `<html>`. To insert a markup snippet,
+            parse it with `HtmlOptions(fragment_context="div")` (or `XmlOptions()`).
+
+        Args:
+            source: Another `TreeDom` or `BaseNode` to drain from (must belong to a
+                different `TreeDom`).
+            position: Where to insert relative to `self` (`"append"` or `"prepend"`).
+
+        Raises:
+            ValueError: If `position` is invalid for `Document`, or if `source` belongs
+                to the same `TreeDom` as `self`.
+            TypeError: If `source` is not a `TreeDom` or `BaseNode`, or `position` is
+                not a `str`.
+            RuntimeError: If `self` or `source` has already been removed.
         """
 
 @typing.final
@@ -729,6 +783,38 @@ class Element(BaseNode):
             ValueError: If `position` is not a recognized insert position.
             TypeError: If `position` is not a `str`.
             RuntimeError: If `self` has been removed or is no longer present in the treedom.
+        """
+
+    def insert(
+        self,
+        source: TreeDom | BaseNode,
+        *,
+        position: typing.Literal["append", "prepend", "after", "before"] | str = "append",
+    ) -> None:
+        """Drains nodes from another `TreeDom` or `BaseNode` relative to this element.
+
+        Moves node payloads out of `source` without cloning. When `source` is a `TreeDom`
+        or a `Document` node, its root's direct children (and their subtrees) are drained
+        and the source `Document` remains alive and empty. When `source` is a non-`Document`
+        `BaseNode`, that node and its descendants are drained and removed from `source`'s
+        DOM.
+
+        Tip:
+            A full HTML document's root child is `<html>`. To insert a markup snippet,
+            parse it with `HtmlOptions(fragment_context="div")` (or `XmlOptions()`).
+
+        Args:
+            source: Another `TreeDom` or `BaseNode` to drain from (must belong to a
+                different `TreeDom`).
+            position: Where to insert relative to `self`
+                (`"append"`, `"prepend"`, `"after"`, or `"before"`).
+
+        Raises:
+            ValueError: If `position` is not a recognized insert position, or if `source`
+                belongs to the same `TreeDom` as `self`.
+            TypeError: If `source` is not a `TreeDom` or `BaseNode`, or `position` is
+                not a `str`.
+            RuntimeError: If `self` or `source` has already been removed.
         """
 
 @typing.final

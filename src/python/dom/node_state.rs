@@ -31,24 +31,6 @@ pub struct NodeState {
     pub(in crate::python) node_type: NodeType,
 }
 
-#[derive(Debug, Clone, Copy, Default, strum::EnumString)]
-#[strum(ascii_case_insensitive)]
-pub enum InsertPosition {
-    /// Add the node as the `last_child`.
-    #[strum(serialize = "append")]
-    #[default]
-    Append,
-    /// Add the node as the `first_child`.
-    #[strum(serialize = "prepend")]
-    Prepend,
-    /// Add the node as the `next_sibling`.
-    #[strum(serialize = "after")]
-    After,
-    /// Add the node as the `prev_sibling`.
-    #[strum(serialize = "before")]
-    Before,
-}
-
 impl NodeType {
     /// Maps a [`treedom::NodeData`] value to its corresponding [`NodeType`].
     #[inline]
@@ -82,33 +64,6 @@ macro_rules! forward_connection {
     };
 }
 
-/// Records an element's `(prefix, ns)` binding in `dom.namespaces` and infers
-/// `dom.document_kind` when it is still [`treedom::DocumentKind::Unknown`].
-pub(super) fn register_element_namespace(
-    dom: &mut treedom::TreeDom,
-    prefix: Option<&html5ever::Prefix>,
-    ns: &html5ever::Namespace,
-) {
-    if let Some(prefix) = prefix {
-        dom.namespaces_mut().insert(prefix, ns);
-    }
-
-    if dom.namespaces().is_empty() && !ns.is_empty() {
-        let prefix = html5ever::Prefix::from("");
-
-        dom.namespaces_mut().insert(&prefix, ns);
-    }
-
-    // Try to detect `document_kind` from namespace when it is `Unknown`
-    if dom.document_kind.is_unknown() {
-        if *ns == html5ever::ns!(html) {
-            dom.document_kind = treedom::DocumentKind::Html;
-        } else if *ns == html5ever::ns!(xml) || *ns == html5ever::ns!(xmlns) {
-            dom.document_kind = treedom::DocumentKind::Xml;
-        }
-    }
-}
-
 impl NodeState {
     /// Adds namespaces of an Element node to treedom namespaces
     ///
@@ -128,7 +83,7 @@ impl NodeState {
             _ => return,
         };
 
-        register_element_namespace(&mut dom, prefix.as_ref(), &ns);
+        dom.register_element_namespace(prefix.as_ref(), &ns);
     }
 }
 
@@ -255,7 +210,7 @@ impl NodeState {
     pub fn create_node<D: Into<treedom::NodeData>>(
         &self,
         node_data: D,
-        position: InsertPosition,
+        position: treedom::InsertPosition,
     ) -> pyo3::PyResult<NodeState> {
         let mut dom = self.treedom.lock();
 
@@ -271,10 +226,18 @@ impl NodeState {
         assert!(!matches!(node_type, NodeType::Document));
 
         let new_node_id = match position {
-            InsertPosition::Append => self.node_id.append_value(node_data, dom.arena_mut()),
-            InsertPosition::Prepend => self.node_id.prepend_value(node_data, dom.arena_mut()),
-            InsertPosition::After => self.node_id.insert_after_value(node_data, dom.arena_mut()),
-            InsertPosition::Before => self.node_id.insert_before_value(node_data, dom.arena_mut()),
+            treedom::InsertPosition::Append => {
+                self.node_id.append_value(node_data, dom.arena_mut())
+            }
+            treedom::InsertPosition::Prepend => {
+                self.node_id.prepend_value(node_data, dom.arena_mut())
+            }
+            treedom::InsertPosition::After => {
+                self.node_id.insert_after_value(node_data, dom.arena_mut())
+            }
+            treedom::InsertPosition::Before => {
+                self.node_id.insert_before_value(node_data, dom.arena_mut())
+            }
         };
 
         drop(dom);
@@ -285,6 +248,38 @@ impl NodeState {
 
         // SAFETY: We built the new node ourselves above
         unsafe { Ok(NodeState::new_unchecked(self.treedom.clone(), new_node_id, node_type)) }
+    }
+
+    /// Drains `source` into this node's tree at `position`, rejecting same-DOM sources.
+    pub fn insert(
+        &self,
+        source: super::from_pyobject::IntoInsertSource,
+        position: treedom::InsertPosition,
+    ) -> pyo3::PyResult<()> {
+        let (src_dom_arc, src_node_opt) = match source {
+            super::from_pyobject::IntoInsertSource::TreeDom(dom) => (dom.0, None),
+            super::from_pyobject::IntoInsertSource::Node(state) => {
+                (state.treedom, Some(state.node_id))
+            }
+        };
+
+        if std::sync::Arc::ptr_eq(&self.treedom, &src_dom_arc) {
+            return Err(pyo3::exceptions::PyValueError::new_err(
+                "cannot insert from the same TreeDom",
+            ));
+        }
+
+        let (mut dst, mut src) = lock::lock_ordered(&self.treedom, &src_dom_arc);
+        let src_node_id = src_node_opt.unwrap_or_else(|| src.root());
+
+        dst.drain_into(self.node_id, position, &mut src, src_node_id).map_err(|err| match err {
+            treedom::DrainError::TargetRemoved => {
+                pyo3::exceptions::PyRuntimeError::new_err("the target node has been removed.")
+            }
+            treedom::DrainError::SourceRemoved => {
+                pyo3::exceptions::PyRuntimeError::new_err("the source node has been removed.")
+            }
+        })
     }
 
     /// Returns node data. Locks the treedom to access the data (which is expensive),
