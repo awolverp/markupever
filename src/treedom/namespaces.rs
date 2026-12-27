@@ -6,7 +6,7 @@ use std::num::NonZeroUsize;
 ///
 /// Almost every prefix binds to a single URI, so inline capacity 1 avoids
 /// heap allocation in the common case while keeping first-seen order for `get`.
-type PrefixBindings = smallvec::SmallVec<[(html5ever::Namespace, NonZeroUsize); 1]>;
+type PrefixBindings = smallvec::SmallVec<(html5ever::Namespace, NonZeroUsize), 1>;
 
 /// Active `prefix -> namespace` bindings for a DOM tree, with reference counts.
 /// Use [`NamespaceMap::default()`] to create a new one.
@@ -15,7 +15,7 @@ type PrefixBindings = smallvec::SmallVec<[(html5ever::Namespace, NonZeroUsize); 
 /// so [`NamespaceMap::get`] yields bindings in first-seen order.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 #[repr(transparent)]
-pub struct NamespaceMap(std::collections::HashMap<html5ever::Prefix, PrefixBindings>);
+pub struct NamespaceMap(rustc_hash::FxHashMap<html5ever::Prefix, PrefixBindings>);
 
 impl NamespaceMap {
     /// Returns `true` if the map contains no prefix bindings.
@@ -56,7 +56,7 @@ impl NamespaceMap {
         } else {
             // SAFETY: `1` is non-zero.
             let freq_count = unsafe { NonZeroUsize::new_unchecked(1) };
-            self.0.insert(prefix.clone(), smallvec::smallvec![(namespace.clone(), freq_count)]);
+            self.0.insert(prefix.clone(), [(namespace.clone(), freq_count)].into());
         }
     }
 

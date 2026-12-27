@@ -494,8 +494,14 @@ pub fn parse(
     py: pyo3::Python<'_>,
     content: from_pyobject::IntoBytesOrStr,
     options: from_pyobject::IntoParserOptions,
-    capacity: usize,
+    mut capacity: usize,
 ) -> pyo3::PyResult<dom::PyTreeDom> {
+    // Guess `capacity` when capacity == 0
+    // to avoid reallocations
+    if capacity == 0 {
+        capacity = content.py_len() / 32;
+    }
+
     let slice = content.as_slice();
 
     let dom = py.detach(|| {

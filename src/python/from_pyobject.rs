@@ -245,7 +245,7 @@ impl<'a, 'py> pyo3::FromPyObject<'a, 'py> for IntoElementAttrs {
         if let Ok(attrs) = obj.cast::<super::dom::PyElementAttrs>() {
             let node_data = attrs.get().0.get_data()?;
             return match &*node_data {
-                treedom::NodeData::Element(el) => Ok(Self((*el.attrs).clone())),
+                treedom::NodeData::Element(el) => Ok(Self(el.attrs.clone())),
                 _ => unreachable!(),
             };
         }

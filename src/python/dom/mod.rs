@@ -293,7 +293,8 @@ impl PyBaseNode {
             include_self,
             document_kind.map(|x| x.0),
         );
-        String::from_utf8_lossy_owned(bytes)
+        // SAFETY: `serialize_bytes` emits UTF-8 bytes.
+        unsafe { String::from_utf8_unchecked(bytes) }
     }
 
     /// Returns whether this node equals `other` by owning DOM, node type, and value.
@@ -429,7 +430,7 @@ impl PyDocument {
         state.create_node(
             treedom::Element {
                 name: name.0,
-                attrs: Box::new(attrs.0),
+                attrs: attrs.0,
                 template,
                 mathml_annotation_xml_integration_point,
             },
@@ -708,7 +709,7 @@ impl PyElement {
 
         match &mut *node_data {
             treedom::NodeData::Element(x) => {
-                *x.attrs = val.0;
+                x.attrs = val.0;
             }
             _ => unreachable!(),
         }
@@ -884,7 +885,7 @@ impl PyElement {
         state.create_node(
             treedom::Element {
                 name: name.0,
-                attrs: Box::new(attrs.0),
+                attrs: attrs.0,
                 template,
                 mathml_annotation_xml_integration_point,
             },
@@ -1070,7 +1071,8 @@ impl PyTreeDom {
             include_self,
             document_kind.map(|x| x.0),
         );
-        String::from_utf8_lossy_owned(bytes)
+        // SAFETY: `serialize_bytes` emits UTF-8 bytes.
+        unsafe { String::from_utf8_unchecked(bytes) }
     }
 
     /// Returns the number of live (non-removed) nodes in the arena.

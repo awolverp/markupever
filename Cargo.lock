@@ -3,6 +3,12 @@
 version = 4
 
 [[package]]
+name = "add-syntax"
+version = "0.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "99e1e884797ce483538cbad964eaf05221c110927ea98d0b8c90315f0af002c1"
+
+[[package]]
 name = "allocator-api2"
 version = "0.2.22"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -30,7 +36,7 @@ dependencies = [
  "dtoa-short",
  "itoa",
  "phf",
- "smallvec",
+ "smallvec 1.16.6",
 ]
 
 [[package]]
@@ -191,8 +197,9 @@ dependencies = [
  "parking_lot 0.13.0",
  "precomputed-hash",
  "pyo3",
+ "rustc-hash",
  "selectors",
- "smallvec",
+ "smallvec 2.0.0",
  "strum",
  "xml5ever",
 ]
@@ -244,7 +251,7 @@ dependencies = [
  "cfg-if",
  "libc",
  "redox_syscall 0.5.18",
- "smallvec",
+ "smallvec 1.16.6",
  "windows-link",
 ]
 
@@ -256,7 +263,7 @@ checksum = "9cfff060068cc18aa7815010fcaf80c68c7fb9e85fc7f5c0f9bf142c21d19826"
 dependencies = [
  "libc",
  "redox_syscall 0.9.5",
- "smallvec",
+ "smallvec 1.16.6",
  "windows-link",
 ]
 
@@ -454,7 +461,7 @@ dependencies = [
  "precomputed-hash",
  "rustc-hash",
  "servo_arc",
- "smallvec",
+ "smallvec 1.16.6",
 ]
 
 [[package]]
@@ -513,6 +520,15 @@ name = "smallvec"
 version = "1.16.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3244542535d5de959d90ec55d1b5ff0fd2bb7b1310223907d5f11932847f7b59"
+
+[[package]]
+name = "smallvec"
+version = "2.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "67e30a71d94fb456138fe66a47afec4a944113e0ae911e6f58237c089ed39915"
+dependencies = [
+ "add-syntax",
+]
 
 [[package]]
 name = "stable_deref_trait"

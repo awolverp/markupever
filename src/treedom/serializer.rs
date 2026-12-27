@@ -156,7 +156,7 @@ impl<I: Indent> IndentToken<I> {
     }
 
     /// Writes a newline and the prefix for the current depth unless suppressed.
-    #[inline(never)]
+    #[inline]
     fn write<S>(&mut self, line: Line, serializer: &mut S) -> std::io::Result<()>
     where
         S: html5ever::serialize::Serializer,
@@ -315,7 +315,10 @@ impl<I: Indent> Serializer<'_, I> {
                             indent_token.ignore_end();
                         }
 
-                        indent_token.end_elem(serializer)?;
+                        if pretty {
+                            indent_token.end_elem(serializer)?;
+                        }
+
                         serializer.end_elem(element.name.clone())?;
                     }
                 }
@@ -342,7 +345,10 @@ impl<I: Indent> Serializer<'_, I> {
                         }
 
                         serializer.write_doctype(&buf)?;
-                        indent_token.break_line(serializer)?;
+
+                        if pretty {
+                            indent_token.break_line(serializer)?;
+                        }
                     }
                     Some(NodeData::Element(element)) => {
                         use std::ops::Deref;
@@ -352,7 +358,10 @@ impl<I: Indent> Serializer<'_, I> {
                         // Compile-time `false` for strategies that don't need it.
                         let has_next_sibling = I::NEEDS_SIBLINGS && self.has_next_element(id);
 
-                        indent_token.start_elem(has_next_sibling, serializer)?;
+                        if pretty {
+                            indent_token.start_elem(has_next_sibling, serializer)?;
+                        }
+
                         serializer.start_elem(
                             element.name.clone(),
                             element.attrs.iter().map(|(key, val)| (key, val.deref())),

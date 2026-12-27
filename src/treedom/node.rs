@@ -113,8 +113,8 @@ impl std::fmt::Debug for IdCache {
 pub struct ElementAttrs {
     /// Attributes in insertion order.
     ///
-    /// 2 covers ~90%+ of real-world HTML elements
-    attrs: smallvec::SmallVec<[(html5ever::QualName, AtomicTendril); 2]>,
+    /// 1 covers ~40%+ of real-world HTML elements
+    attrs: smallvec::SmallVec<(html5ever::QualName, AtomicTendril), 1>,
 
     /// Lazy 4-byte index cache for the `id` (or fallback `xml:id`) attribute,
     /// avoiding repeated linear scans and atomic refcount operations.
@@ -323,7 +323,7 @@ impl ElementAttrs {
 
             // Stage up to 8 class names on the stack so `into_boxed_slice()`
             // performs a single exact-sized allocation with no `realloc` shrink.
-            let mut buf = smallvec::SmallVec::<[html5ever::LocalName; 8]>::new();
+            let mut buf = smallvec::SmallVec::<html5ever::LocalName, 8>::new();
             buf.extend(value.split_ascii_whitespace().map(html5ever::LocalName::from));
             if buf.is_empty() { Box::default() } else { buf.into_vec().into_boxed_slice() }
         })
@@ -371,7 +371,7 @@ pub struct Element {
     /// The qualified tag name (namespace, optional prefix, and local name).
     pub name: html5ever::QualName,
     /// The element's attributes and lazy `id`/`class` caches.
-    pub attrs: Box<ElementAttrs>,
+    pub attrs: ElementAttrs,
     /// Whether this element is an HTML `<template>` element with template contents.
     pub template: bool,
     /// Whether this element is a MathML `<annotation-xml>` HTML integration point,
@@ -397,15 +397,15 @@ pub enum NodeData {
     /// The root document node.
     Document(Document),
     /// A `<!DOCTYPE ...>` declaration.
-    Doctype(Doctype),
+    Doctype(Box<Doctype>),
     /// A `<!-- ... -->` comment node.
     Comment(Comment),
     /// A text (character data) node.
     Text(Text),
     /// An HTML, SVG, or MathML element.
-    Element(Element),
+    Element(Box<Element>),
     /// A `<?target data?>` processing instruction.
-    ProcessingInstruction(ProcessingInstruction),
+    ProcessingInstruction(Box<ProcessingInstruction>),
 }
 
 macro_rules! impl_nodedata_from_trait {
@@ -420,13 +420,29 @@ macro_rules! impl_nodedata_from_trait {
             }
         )+
     };
+
+    (
+        boxed,
+        $($name:ident $from:ty)+
+    ) => {
+        $(
+            impl From<$from> for NodeData {
+                fn from(value: $from) -> Self {
+                    Self::$name(Box::new(value))
+                }
+            }
+        )+
+    };
 }
 
 impl_nodedata_from_trait!(
     Document Document
-    Doctype Doctype
     Comment Comment
     Text Text
+);
+impl_nodedata_from_trait!(
+    boxed,
+    Doctype Doctype
     Element Element
     ProcessingInstruction ProcessingInstruction
 );

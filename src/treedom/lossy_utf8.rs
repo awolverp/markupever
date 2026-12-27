@@ -26,6 +26,7 @@ where
     ///
     /// If a previous `bytes` chunk left an incomplete UTF-8 prefix pending, that prefix is
     /// flushed as `U+FFFD` with an `"invalid byte sequence"` error before forwarding `s`.
+    #[cfg_attr(feature = "nightly", optimize(speed))]
     pub fn process_str(&mut self, s: &str) {
         if self.pending_len > 0 {
             self.pending_len = 0;

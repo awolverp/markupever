@@ -364,12 +364,12 @@ mod serializer {
                 html5ever::ns!(html),
                 html5ever::LocalName::from(tag),
             ),
-            attrs: Box::new(ElementAttrs::new(attrs.into_iter().map(|(k, v)| {
+            attrs: ElementAttrs::new(attrs.into_iter().map(|(k, v)| {
                 (
                     html5ever::QualName::new(None, html5ever::ns!(), html5ever::LocalName::from(k)),
                     v.into(),
                 )
-            }))),
+            })),
             template: false,
             mathml_annotation_xml_integration_point: false,
         }
@@ -1055,11 +1055,12 @@ mod htmlparser {
         );
         assert_eq!(
             dom.arena().get_data(pi),
-            Some(&NodeData::ProcessingInstruction(ProcessingInstruction {
+            Some(&NodeData::ProcessingInstruction(Box::new(ProcessingInstruction {
                 target: "target".into(),
                 data: "payload".into(),
-            }))
+            })))
         );
+
         let tmpl_children: Vec<_> = tmpl.children(&dom.arena).collect();
         assert_eq!(tmpl_children.len(), 4);
         assert_eq!(
@@ -1133,10 +1134,10 @@ mod xmlparser {
         assert_eq!(root_children.len(), 3);
         assert_eq!(
             dom.arena().get_data(root_children[0]),
-            Some(&NodeData::ProcessingInstruction(ProcessingInstruction {
+            Some(&NodeData::ProcessingInstruction(Box::new(ProcessingInstruction {
                 target: "xml".into(),
                 data: "version=\"1.0\" encoding=\"UTF-8\"".into(),
-            }))
+            })))
         );
 
         let doctype = dom.arena().get_data(root_children[1]).unwrap().try_as_doctype_ref().unwrap();
@@ -1257,10 +1258,10 @@ mod xmlparser {
         );
         assert_eq!(
             dom.arena().get_data(children[1]),
-            Some(&NodeData::ProcessingInstruction(ProcessingInstruction {
+            Some(&NodeData::ProcessingInstruction(Box::new(ProcessingInstruction {
                 target: "custom".into(),
                 data: "do=\"it\"".into(),
-            }))
+            })))
         );
         assert_eq!(
             dom.arena().get_data(children[2]),
@@ -1303,16 +1304,16 @@ mod mutation_tests {
     use crate::treedom::TreeDom;
 
     fn make_el(prefix: Option<&str>, ns: html5ever::Namespace, local: &str) -> NodeData {
-        NodeData::Element(Element {
+        NodeData::Element(Box::new(Element {
             name: html5ever::QualName::new(
                 prefix.map(html5ever::Prefix::from),
                 ns,
                 html5ever::LocalName::from(local),
             ),
-            attrs: Box::new(ElementAttrs::default()),
+            attrs: ElementAttrs::default(),
             template: false,
             mathml_annotation_xml_integration_point: false,
-        })
+        }))
     }
 
     fn empty_dom() -> TreeDom {

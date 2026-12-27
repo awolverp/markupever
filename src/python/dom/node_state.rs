@@ -183,7 +183,10 @@ impl NodeState {
             }
         };
 
-        let mut buf = Vec::with_capacity(10);
+        let mut buf = Vec::with_capacity(
+            // Guess
+            dom.arena().live_count().saturating_mul(24).max(64),
+        );
         let serializer = treedom::Serializer::with_indent(&dom, self.node_id, indent);
 
         // Ignore I/O error because we're writing into a Vec which never throws
