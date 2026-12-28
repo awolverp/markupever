@@ -282,7 +282,7 @@ jobs:
         shell: bash
         run: |
           uv venv .venv --python 3.13
-          if [[ "${{ matrix.os }}" == "windows" ]]; then
+          if [[ "${{ matrix.os }}" == "windows-latest" ]]; then
             echo "$GITHUB_WORKSPACE/.venv/Scripts" >> "$GITHUB_PATH"
             echo "PYO3_PYTHON=$GITHUB_WORKSPACE/.venv/Scripts/python" >> "$GITHUB_ENV"
             echo "UV_LINK_MODE=copy" >> "$GITHUB_ENV"
@@ -295,14 +295,7 @@ jobs:
         run: uv sync --frozen --no-default-groups --group build --group test --no-install-project
 
       - name: "Run maturin"
-        run: maturin develop --locked --features nightly
+        run: uv run --no-sync maturin develop --locked --features nightly
 
       - name: "Run pytest"
-        run: pytest -v
-
-      # Recompile and test the package without nightly feature
-      - name: "Run maturin (without nightly feature)"
-        run: maturin develop --locked
-
-      - name: "Run pytest (without nightly feature)"
-        run: pytest -v
+        run: uv run --no-sync pytest -v

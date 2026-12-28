@@ -151,6 +151,7 @@ def test_fuzz_html_parse_invariants(
     for cut in cuts:
         parser.process(content[prev:cut])
         prev = cut
+
     parser.process(content[prev:])
     streamed = parser.finish().into_dom()
     assert streamed.serialize() == serialized

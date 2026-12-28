@@ -5,12 +5,36 @@
 /// truncated byte sequences emit `U+FFFD` (`\u{FFFD}`) and record a parse error on the
 /// underlying sink (matching `tendril::stream::Utf8LossyDecoder` while also allowing callers
 /// to mix `bytes` and `str` chunks cleanly in the same stream).
+///
+/// Also handles `discard_bom` once at the start of the stream, working around an upstream
+/// `html5ever`/`xml5ever` bug where `Tokenizer::discard_bom` is never cleared after the first
+/// `feed()` call and therefore strips `U+FEFF` at chunk boundaries or after `<script>`.
 pub struct LossyUtf8Decoder<S> {
     inner: S,
+    /// Whether to strip a single leading `U+FEFF` from the first non-empty decoded output.
+    discard_bom: bool,
     /// Trailing incomplete UTF-8 prefix carried over from the previous `bytes` chunk.
     pending: [u8; 4],
     /// Number of valid bytes stored in `pending[..pending_len]` (`0..=3`).
     pending_len: u8,
+}
+
+#[inline]
+fn forward<S>(inner: &mut S, discard_bom: &mut bool, mut s: &str)
+where
+    S: html5ever::tendril::TendrilSink<html5ever::tendril::fmt::UTF8>,
+{
+    if s.is_empty() {
+        return;
+    }
+    if *discard_bom {
+        *discard_bom = false;
+        s = s.strip_prefix('\u{FEFF}').unwrap_or(s);
+        if s.is_empty() {
+            return;
+        }
+    }
+    inner.process(html5ever::tendril::StrTendril::from_slice(s));
 }
 
 impl<S> LossyUtf8Decoder<S>
@@ -18,8 +42,8 @@ where
     S: html5ever::tendril::TendrilSink<html5ever::tendril::fmt::UTF8>,
 {
     #[inline]
-    pub fn new(inner: S) -> Self {
-        Self { inner, pending: [0; 4], pending_len: 0 }
+    pub fn new(inner: S, discard_bom: bool) -> Self {
+        Self { inner, discard_bom, pending: [0; 4], pending_len: 0 }
     }
 
     /// Feeds a valid `&str` chunk directly into the sink.
@@ -31,11 +55,9 @@ where
         if self.pending_len > 0 {
             self.pending_len = 0;
             self.inner.error("invalid byte sequence".into());
-            self.inner.process(html5ever::tendril::StrTendril::from_slice("\u{FFFD}"));
+            forward(&mut self.inner, &mut self.discard_bom, "\u{FFFD}");
         }
-        if !s.is_empty() {
-            self.inner.process(html5ever::tendril::StrTendril::from_slice(s));
-        }
+        forward(&mut self.inner, &mut self.discard_bom, s);
     }
 
     /// Incrementally decodes a raw byte slice, stitching multi-byte code points split across
@@ -50,7 +72,7 @@ where
 
             match std::str::from_utf8(&self.pending[..combined_len]) {
                 Ok(s) => {
-                    self.inner.process(html5ever::tendril::StrTendril::from_slice(s));
+                    forward(&mut self.inner, &mut self.discard_bom, s);
                     self.pending_len = 0;
                     bytes = &bytes[take..];
                 }
@@ -58,13 +80,13 @@ where
                     let valid_up_to = err.valid_up_to();
                     if valid_up_to > 0 {
                         let valid = std::str::from_utf8(&self.pending[..valid_up_to]).unwrap();
-                        self.inner.process(html5ever::tendril::StrTendril::from_slice(valid));
+                        forward(&mut self.inner, &mut self.discard_bom, valid);
                         let consumed = valid_up_to - old_len;
                         self.pending_len = 0;
                         bytes = &bytes[consumed..];
                     } else if let Some(err_len) = err.error_len() {
                         self.inner.error("invalid byte sequence".into());
-                        self.inner.process(html5ever::tendril::StrTendril::from_slice("\u{FFFD}"));
+                        forward(&mut self.inner, &mut self.discard_bom, "\u{FFFD}");
                         // `pending[..old_len]` was a valid incomplete prefix, so `err_len >= old_len`.
                         let consumed = err_len - old_len;
                         self.pending_len = 0;
@@ -81,20 +103,19 @@ where
         while !bytes.is_empty() {
             match std::str::from_utf8(bytes) {
                 Ok(s) => {
-                    self.inner.process(html5ever::tendril::StrTendril::from_slice(s));
+                    forward(&mut self.inner, &mut self.discard_bom, s);
                     return;
                 }
                 Err(err) => {
                     let valid_up_to = err.valid_up_to();
                     if valid_up_to > 0 {
                         let valid = std::str::from_utf8(&bytes[..valid_up_to]).unwrap();
-                        self.inner.process(html5ever::tendril::StrTendril::from_slice(valid));
+                        forward(&mut self.inner, &mut self.discard_bom, valid);
                     }
                     match err.error_len() {
                         Some(err_len) => {
                             self.inner.error("invalid byte sequence".into());
-                            self.inner
-                                .process(html5ever::tendril::StrTendril::from_slice("\u{FFFD}"));
+                            forward(&mut self.inner, &mut self.discard_bom, "\u{FFFD}");
                             bytes = &bytes[valid_up_to + err_len..];
                         }
                         None => {
@@ -114,7 +135,7 @@ where
         if self.pending_len > 0 {
             self.pending_len = 0;
             self.inner.error("incomplete byte sequence at end of stream".into());
-            self.inner.process(html5ever::tendril::StrTendril::from_slice("\u{FFFD}"));
+            forward(&mut self.inner, &mut self.discard_bom, "\u{FFFD}");
         }
         self.inner.finish()
     }

@@ -256,7 +256,8 @@ impl ParserState {
             from_pyobject::IntoParserOptions::Html(options) => {
                 let tokenizer = html5ever::tokenizer::TokenizerOpts {
                     exact_errors: options.exact_errors,
-                    discard_bom: options.discard_bom,
+                    // Handled once at stream start in `LossyUtf8Decoder`.
+                    discard_bom: false,
                     profile: options.profile,
                     ..Default::default()
                 };
@@ -281,17 +282,24 @@ impl ParserState {
                     treedom::create_html_fragment_parser(capacity, context, tokenizer, tree_builder)
                 };
 
-                Self::OnHtml(Box::new(ThreadBound::new(treedom::LossyUtf8Decoder::new(parser))))
+                Self::OnHtml(Box::new(ThreadBound::new(treedom::LossyUtf8Decoder::new(
+                    parser,
+                    options.discard_bom,
+                ))))
             }
             from_pyobject::IntoParserOptions::Xml(options) => {
                 let tokenizer = xml5ever::tokenizer::XmlTokenizerOpts {
                     exact_errors: options.exact_errors,
-                    discard_bom: options.discard_bom,
+                    // Handled once at stream start in `LossyUtf8Decoder`.
+                    discard_bom: false,
                     profile: options.profile,
                     ..Default::default()
                 };
                 let parser = treedom::create_xml_document_parser(capacity, tokenizer);
-                Self::OnXml(Box::new(ThreadBound::new(treedom::LossyUtf8Decoder::new(parser))))
+                Self::OnXml(Box::new(ThreadBound::new(treedom::LossyUtf8Decoder::new(
+                    parser,
+                    options.discard_bom,
+                ))))
             }
         }
     }

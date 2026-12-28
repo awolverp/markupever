@@ -226,12 +226,12 @@ dom = parser.into_dom()
 | Option         | Default | Description                                                                |
 | -------------- | ------- | -------------------------------------------------------------------------- |
 | `exact_errors` | `False` | Reports all parse errors detected by the XML tokenizer (slightly slower).  |
-| `discard_bom`  | `True`  | Requests stripping a leading `U+FEFF` byte order mark at stream start.     |
+| `discard_bom`  | `True`  | Strips a single leading `U+FEFF` byte order mark at stream start.          |
 | `profile`      | `False` | Prints tokenizer state timing diagnostics to stdout when parsing finishes. |
 
 !!! note "XML prolog BOM behavior"
 
-    The underlying `xml5ever` tokenizer currently strips a leading BOM at the document prolog even when `discard_bom=False`.
+    When `discard_bom=False`, a leading `U+FEFF` is forwarded to `xml5ever`, whose tree builder drops non-whitespace character data in the document prolog (recording `"Unexpected element in start phase"` in `parser.errors()`). Setting `discard_bom=True` (the default) strips the leading BOM cleanly without emitting a parse error. Mid-document `U+FEFF` characters are preserved in both modes.
 
 !!! note "XML parser metadata"
 

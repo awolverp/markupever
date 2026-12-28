@@ -447,8 +447,11 @@ def test_discard_bom_exact_errors_iframe_srcdoc_and_drop_doctype():
     assert XmlOptions(discard_bom=True).discard_bom
     assert not XmlOptions(discard_bom=False).discard_bom
     assert parse(bom_xml, XmlOptions(discard_bom=True)).serialize() == "<r></r>"
-    # xml5ever ignores leading BOM at document prolog regardless of discard_bom.
-    assert parse(bom_xml, XmlOptions(discard_bom=False)).serialize() == "<r></r>"
+    # xml5ever's tree builder drops non-whitespace characters (including U+FEFF) in the prolog
+    # even when discard_bom=False, recording a parse error.
+    xml_bom_keep = Parser(XmlOptions(discard_bom=False)).process(bom_xml).finish()
+    assert xml_bom_keep.errors() == ["Unexpected element in start phase"]
+    assert xml_bom_keep.into_dom().serialize() == "<r></r>"
 
     # exact_errors (HTML & XML)
     html_p = Parser(HtmlOptions(exact_errors=True)).process("<!DOCTYPE html><div a=1 a=2></div>").finish()
@@ -466,3 +469,50 @@ def test_discard_bom_exact_errors_iframe_srcdoc_and_drop_doctype():
     assert drop_p.quirks_mode == "off"
     drop_dom = drop_p.into_dom()
     assert not drop_dom.serialize().startswith("<!DOCTYPE")
+
+
+def test_discard_bom_only_at_stream_start():
+    # Mid-stream U+FEFF at a chunk boundary must not be stripped (HTML & XML).
+    html_opts = HtmlOptions(full_document=True, discard_bom=True)
+    html_p = Parser(html_opts).process("<p>").process("\ufeff").process("</p>").finish()
+    assert html_p.into_dom().serialize() == "<html><head></head><body><p>\ufeff</p></body></html>"
+
+    xml_opts = XmlOptions(discard_bom=True)
+    xml_p = Parser(xml_opts).process("<p>").process("\ufeff").process("</p>").finish()
+    assert xml_p.into_dom().serialize() == "<p>\ufeff</p>"
+
+    # Regression for fuzz failure: trailing U+FEFF inside bogus comment chunk.
+    fuzz_input = (
+        "<html><html><html></html></html></p></td></select><option selected></style><!DOCTYPE html><![CDATA[\ufeff"
+    )
+    fuzz_opts = HtmlOptions(full_document=True, scripting_enabled=False, exact_errors=False)
+    fuzz_streamed = Parser(fuzz_opts).process(fuzz_input[:99]).process(fuzz_input[99:]).finish().into_dom()
+    assert fuzz_streamed.serialize() == parse(fuzz_input, fuzz_opts).serialize()
+
+    # Single-call parse must also keep U+FEFF after <script> (driver re-enters tokenizer.feed()).
+    script_html = "<script></script>\ufeff<p>hi</p>"
+    assert (
+        parse(script_html, html_opts).serialize()
+        == "<html><head><script></script></head><body>\ufeff<p>hi</p></body></html>"
+    )
+
+    # Empty leading chunk does not prevent discarding a leading BOM.
+    frag_opts = HtmlOptions(full_document=False, discard_bom=True)
+    assert Parser(frag_opts).process("").process("\ufeff<p>ok</p>").finish().into_dom().serialize() == "<p>ok</p>"
+
+    # Only the first leading BOM is discarded.
+    assert (
+        Parser(frag_opts).process("\ufeff").process("\ufeff<p>ok</p>").finish().into_dom().serialize()
+        == "\ufeff<p>ok</p>"
+    )
+
+    # Split leading UTF-8 BOM bytes are stitched and stripped.
+    assert (
+        Parser(frag_opts).process(b"\xef").process(b"\xbb\xbf<p>ok</p>").finish().into_dom().serialize() == "<p>ok</p>"
+    )
+
+    # Invalid byte before a BOM consumes stream start, so the following U+FEFF is preserved.
+    assert (
+        Parser(frag_opts).process(b"\xff").process(b"\xef\xbb\xbf<p>ok</p>").finish().into_dom().serialize()
+        == "\ufffd\ufeff<p>ok</p>"
+    )
