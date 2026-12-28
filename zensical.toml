@@ -23,6 +23,7 @@ nav = [
         { "Serialization" = "serialization.md" },
     ] },
     { "Examples" = "examples.md" },
+    { "Migration (v0 → v1)" = "migration.md" },
     { "Benchmarks" = "benchmarks.md" },
 ]
 

@@ -109,3 +109,4 @@ print(dom.serialize())
 - [CSS Querying](querying.md): `select()`, `select_one()`, namespaces, and pagination.
 - [Serialization](serialization.md): compact/pretty output, `bytes`, and dialect overrides.
 - [Examples](examples.md): practical recipes for scraping, streaming, XML, and concurrency.
+- [Migration (v0 → v1)](migration.md): upgrading from MarkupEver v0.5.x to v1.0.0.

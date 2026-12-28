@@ -123,6 +123,7 @@ Full guides and examples are available in the [documentation](https://awolverp.g
 - [CSS Querying](https://awolverp.github.io/markupever/querying/)
 - [Serialization](https://awolverp.github.io/markupever/serialization/)
 - [Examples](https://awolverp.github.io/markupever/examples/)
+- [Migration (v0 → v1)](https://awolverp.github.io/markupever/migration/)
 - [Benchmarks](https://awolverp.github.io/markupever/benchmarks/)
 
 ## License

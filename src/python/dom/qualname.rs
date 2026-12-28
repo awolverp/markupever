@@ -93,7 +93,9 @@ impl PyQualName {
                 "xmlns" => html5ever::namespace_url!("http://www.w3.org/2000/xmlns/"),
                 "xlink" => html5ever::namespace_url!("http://www.w3.org/1999/xlink"),
                 "svg" => html5ever::namespace_url!("http://www.w3.org/2000/svg"),
-                "mathml" => html5ever::namespace_url!("http://www.w3.org/1998/Math/MathML"),
+                "mathml" | "math" => {
+                    html5ever::namespace_url!("http://www.w3.org/1998/Math/MathML")
+                }
                 "*" => html5ever::namespace_url!("*"),
                 "" => html5ever::namespace_url!(""),
                 _ => html5ever::Namespace::from(x),
