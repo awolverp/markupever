@@ -1,3 +1,5 @@
+import pytest
+
 from markupever import QualName
 
 
@@ -72,3 +74,34 @@ def test_compares():
     # compare with str
     assert QualName("mid") < "zzz"
     assert QualName("mid") > "aaa"
+    assert QualName("a") == "a"
+    assert QualName("a", "html") != "a"
+    assert not (QualName("a", "html") == "a")
+    assert QualName("a") != 1
+    assert not (QualName("a") == 1)
+
+    with pytest.raises(TypeError):
+        _ = QualName("a") >= 1  # ty: ignore[unsupported-operator]
+
+
+def test_copy_hash_and_repr():
+    q = QualName("div", "html", prefix="h")
+    with pytest.warns(DeprecationWarning, match="copy_with"):
+        q_copy = q.copy()  # ty: ignore[deprecated]
+    assert q_copy == q
+    assert hash(q_copy) == hash(q)
+    assert "QualName(" in repr(q)
+
+    # Unnamespaced, unprefixed QualName equals str and must share its hash.
+    bare = QualName("div")
+    assert bare == "div"
+    assert hash(bare) == hash("div")
+    by_qual: dict[object, int] = {bare: 1}
+    by_str: dict[object, int] = {"div": 2}
+    assert by_qual["div"] == 1
+    assert by_str[bare] == 2
+    assert len({bare, "div"}) == 1
+
+    # Namespaced/prefixed QualNames stay distinct from bare str.
+    assert QualName("div", "html") != "div"
+    assert QualName("div", "", prefix="p") != "div"

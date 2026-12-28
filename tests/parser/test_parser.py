@@ -212,6 +212,15 @@ def test_parse_file(tmp_path):
     with pytest.raises(ValueError):
         parse_file(io.BytesIO(b""), chunk_size=0)
 
+    with pytest.raises(OverflowError):
+        parse_file(io.BytesIO(b""), capacity=-1)
+
+    # bytes path and multibyte UTF-8 split across tiny chunk_size boundaries.
+    utf8_path = tmp_path / "utf8.html"
+    utf8_path.write_bytes("<p>Café € 😀</p>".encode())
+    dom = parse_file(str(utf8_path).encode(), HtmlOptions(full_document=False), chunk_size=2)
+    assert dom.serialize() == "<p>Café € 😀</p>"
+
 
 def test_parse_in_threads():
     content = "<ul>" + "<li>item &amp; more</li>" * 1_000 + "</ul>"
@@ -425,3 +434,34 @@ def test_parser_mixed_str_and_bytes_utf8():
     parser.finish()
     assert parser.errors() == ["incomplete byte sequence at end of stream"]
     assert parser.into_dom().root.serialize() == "<p>\ufffd</p>"
+
+
+def test_discard_bom_exact_errors_iframe_srcdoc_and_drop_doctype():
+    # discard_bom (HTML & XML)
+    bom_html = "\ufeff<p>ok</p>"
+    assert parse(bom_html, HtmlOptions(full_document=False, discard_bom=True)).serialize() == "<p>ok</p>"
+    assert parse(bom_html, HtmlOptions(full_document=False, discard_bom=False)).serialize() == "\ufeff<p>ok</p>"
+
+    bom_xml = "\ufeff<r/>"
+    assert XmlOptions(discard_bom=True).discard_bom
+    assert not XmlOptions(discard_bom=False).discard_bom
+    assert parse(bom_xml, XmlOptions(discard_bom=True)).serialize() == "<r></r>"
+    # xml5ever ignores leading BOM at document prolog regardless of discard_bom.
+    assert parse(bom_xml, XmlOptions(discard_bom=False)).serialize() == "<r></r>"
+
+    # exact_errors (HTML & XML)
+    html_p = Parser(HtmlOptions(exact_errors=True)).process("<!DOCTYPE html><div a=1 a=2></div>").finish()
+    assert html_p.errors()
+
+    xml_p = Parser(XmlOptions(exact_errors=True)).process("<root><item></other></root>").finish()
+    assert xml_p.errors()
+
+    # iframe_srcdoc keeps standards mode without a doctype.
+    srcdoc_p = Parser(HtmlOptions(iframe_srcdoc=True)).process("<p>hi</p>").finish()
+    assert srcdoc_p.quirks_mode == "off"
+
+    # drop_doctype omits the Doctype node while preserving quirks mode detection.
+    drop_p = Parser(HtmlOptions(drop_doctype=True)).process("<!DOCTYPE html><p>hi</p>").finish()
+    assert drop_p.quirks_mode == "off"
+    drop_dom = drop_p.into_dom()
+    assert not drop_dom.serialize().startswith("<!DOCTYPE")

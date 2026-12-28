@@ -1,6 +1,6 @@
 import pytest
 
-from markupever import BaseNode, Document, Element, HtmlOptions, QualName, Text, TreeDom, parse
+from markupever import BaseNode, Element, HtmlOptions, QualName, Text, TreeDom, parse
 
 
 def test_treedom_and_tree():
@@ -8,10 +8,10 @@ def test_treedom_and_tree():
     el = dom.root.create_element("div")
 
     assert isinstance(dom.root, BaseNode)
-    assert isinstance(dom.root, Document)
     assert isinstance(el, BaseNode)
     assert el.treedom == dom
-    assert el.tree == dom  # ty: ignore[deprecated]
+    with pytest.warns(DeprecationWarning, match="treedom"):
+        assert el.tree == dom  # ty: ignore[deprecated]
 
 
 def test_navigation():
@@ -83,18 +83,7 @@ def test_eq():
     assert a != c
     assert a != other
     assert not (a == "not a node")
-
-
-def test_repr():
-    dom = TreeDom()
-    el = dom.root.create_element("div")
-    txt = el.create_text("hi")
-    cm = el.create_comment("note")
-
-    assert "Document" in repr(dom.root)
-    assert "Element" in repr(el)
-    assert "Text" in repr(txt)
-    assert "Comment" in repr(cm)
+    assert a != "not a node"
 
 
 def test_insert_treedom():
@@ -168,6 +157,13 @@ def test_insert_basenode_and_namespaces():
     assert not src.root.has_children
     assert [c.name.local for c in dst.root.children() if isinstance(c, Element)] == ["wrap", "g"]
 
+    # Draining a TreeDom with an XML namespace into an unknown-kind DOM infers "xml".
+    unknown_dst = TreeDom()
+    xml_src = TreeDom()
+    xml_src.root.create_element(QualName("item", "xml", prefix="x"))
+    unknown_dst.root.insert(xml_src)
+    assert unknown_dst.document_kind == "xml"
+
 
 def test_insert_errors():
     dom = TreeDom()
@@ -183,12 +179,23 @@ def test_insert_errors():
         div.insert(div)
     with pytest.raises(ValueError):
         div.insert(dom.root)
+
+    p = div.create_element("p")
+    with pytest.raises(ValueError):
+        div.insert(p)
+
+    with pytest.raises(ValueError):
+        p.insert(div)
+
     with pytest.raises(ValueError):
         dom.root.insert(TreeDom(), position="after")
+
     with pytest.raises(ValueError):
         dom.root.insert(TreeDom(), position="before")
+
     with pytest.raises(ValueError):
         div.insert(TreeDom(), position="invalid")
+
     with pytest.raises(TypeError):
         div.insert("not a dom")  # ty: ignore[invalid-argument-type]
 

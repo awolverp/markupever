@@ -24,6 +24,7 @@ __all__ = [
     "Element",
     "ElementAttrs",
     "ProcessingInstruction",
+    "QualName",
     "Text",
     "TreeDom",
 ]
@@ -93,7 +94,7 @@ class QualName:
     def __new__(
         cls,
         local: str,
-        ns: str | typing.Literal["html", "xml", "xhtml", "xmlns", "xlink", "svg", "mathml", "*", ""] = "",
+        ns: str | typing.Literal["html", "xml", "xhtml", "xmlns", "xlink", "svg", "math", "mathml", "*", ""] = "",
         prefix: str | None = None,
     ) -> QualName:
         """
@@ -386,8 +387,8 @@ class Document(BaseNode):
             The created `Doctype` node.
 
         Raises:
-            ValueError: If `position` is not a recognized dialect name.
-            TypeError: If `position` is neither a `str` nor `None`.
+            ValueError: If `position` is not a recognized insert position.
+            TypeError: If `position` is not a `str`.
             RuntimeError: If `self` has been removed or is no longer present in the treedom.
         """
 
@@ -407,8 +408,8 @@ class Document(BaseNode):
             The created `Comment` node.
 
         Raises:
-            ValueError: If `position` is not a recognized dialect name.
-            TypeError: If `position` is neither a `str` nor `None`.
+            ValueError: If `position` is not a recognized insert position.
+            TypeError: If `position` is not a `str`.
             RuntimeError: If `self` has been removed or is no longer present in the treedom.
         """
 
@@ -428,8 +429,8 @@ class Document(BaseNode):
             The created `Text` node.
 
         Raises:
-            ValueError: If `position` is not a recognized dialect name.
-            TypeError: If `position` is neither a `str` nor `None`.
+            ValueError: If `position` is not a recognized insert position.
+            TypeError: If `position` is not a `str`.
             RuntimeError: If `self` has been removed or is no longer present in the treedom.
         """
 
@@ -481,8 +482,8 @@ class Document(BaseNode):
             The created `ProcessingInstruction` node.
 
         Raises:
-            ValueError: If `position` is not a recognized dialect name.
-            TypeError: If `position` is neither a `str` nor `None`.
+            ValueError: If `position` is not a recognized insert position.
+            TypeError: If `position` is not a `str`.
             RuntimeError: If `self` has been removed or is no longer present in the treedom.
         """
 
@@ -529,10 +530,10 @@ class Doctype(BaseNode):
     """The declared document type name (e.g., `"html"`)."""
 
     system_id: str
-    """The public identifier (e.g., `"-//W3C//DTD HTML 4.01//EN"`). Maybe empty."""
+    """The system identifier (e.g., `"http://www.w3.org/TR/html4/strict.dtd"`). Maybe empty."""
 
     public_id: str
-    """The system identifier (e.g., `"http://www.w3.org/TR/html4/strict.dtd"`). Maybe empty."""
+    """The public identifier (e.g., `"-//W3C//DTD HTML 4.01//EN"`). Maybe empty."""
 
 @typing.final
 class Comment(BaseNode):

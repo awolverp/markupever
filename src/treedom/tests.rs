@@ -531,7 +531,6 @@ mod htmlparser {
     use crate::treedom::Document;
     use crate::treedom::DocumentKind;
     use crate::treedom::NodeData;
-    use crate::treedom::ProcessingInstruction;
     use crate::treedom::QuirksMode;
     use crate::treedom::Serializer;
     use crate::treedom::SpaceIndent;
@@ -1053,13 +1052,8 @@ mod htmlparser {
             dom.namespaces().get(&html5ever::Prefix::from("svg")).unwrap().collect::<Vec<_>>(),
             vec![&html5ever::ns!(svg)]
         );
-        assert_eq!(
-            dom.arena().get_data(pi),
-            Some(&NodeData::ProcessingInstruction(Box::new(ProcessingInstruction {
-                target: "target".into(),
-                data: "payload".into(),
-            })))
-        );
+        assert_eq!(dom.arena().get_data(pi), None);
+        assert!(pi.is_removed(dom.arena()));
 
         let tmpl_children: Vec<_> = tmpl.children(&dom.arena).collect();
         assert_eq!(tmpl_children.len(), 4);
@@ -1086,6 +1080,19 @@ mod htmlparser {
             dom.arena().get_data(tmpl_children[3]),
             Some(&NodeData::Comment(Comment("c".into())))
         );
+    }
+
+    #[test]
+    fn frameset_replaces_implicit_body_without_leaking_orphan() {
+        let dom = create_html_document_parser(16, Default::default(), Default::default())
+            .one("<!doctype html><p><frameset><frame>")
+            .into_dom();
+
+        let reachable = dom.root.descendants(&dom.arena).count();
+        assert_eq!(dom.arena.live_count(), reachable);
+        let serialized = serialize_dom(&dom);
+        assert!(serialized.contains("<frameset>"));
+        assert!(!serialized.contains("<body>"));
     }
 }
 

@@ -128,6 +128,8 @@ def test_traverse_and_descendants():
     assert isinstance(leaf_edges[0], EdgeTraverse)
     assert leaf_edges[0] == leaf_edges[0]
     assert leaf_edges[0] != leaf_edges[1]
+    assert leaf_edges[0] != "edge"
+    assert not (leaf_edges[0] == "edge")
     assert repr(leaf_edges[0]).startswith("EdgeTraverse[opened](")
     assert repr(leaf_edges[1]).startswith("EdgeTraverse[closed](")
 
@@ -153,3 +155,31 @@ def test_traverse_and_descendants():
     assert list(desc) == [div, span, txt, br]
     assert list(Descendants(br)) == [br]
     assert list(div.descendants()) == [e.node for e in edges if not e.closed]
+
+
+def test_iterator_many_nodes_and_mid_iteration_append():
+    dom = TreeDom()
+    created = [dom.root.create_text(str(i)) for i in range(1_000)]
+
+    it = iter(dom)
+    first = next(it)
+    assert isinstance(first, Document)
+
+    late = dom.root.create_text("late")
+    yielded = list(it)
+    assert len(yielded) == len(created) + 1
+    assert yielded[:-1] == created
+    assert yielded[-1] == late
+
+    # Removing an earlier node and reusing its slot behind the cursor skips the reused slot.
+    dom2 = TreeDom()
+    a = dom2.root.create_text("a")
+    b = dom2.root.create_text("b")
+    c = dom2.root.create_text("c")
+    it2 = iter(dom2)
+    assert next(it2) == dom2.root
+    assert next(it2) == a
+    assert next(it2) == b
+    a.remove()
+    _reused = dom2.root.create_text("reused")
+    assert list(it2) == [c]

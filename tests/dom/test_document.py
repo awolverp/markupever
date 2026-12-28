@@ -85,14 +85,23 @@ def test_invalid_position():
     for bad_pos in ("before", "after", "invalid"):
         with pytest.raises(ValueError):
             root.create_doctype("html", position=bad_pos)
+
         with pytest.raises(ValueError):
             root.create_comment("c", position=bad_pos)
+
         with pytest.raises(ValueError):
             root.create_text("t", position=bad_pos)
+
         with pytest.raises(ValueError):
             root.create_element("div", position=bad_pos)
+
         with pytest.raises(ValueError):
             root.create_processing_instruction("d", "t", position=bad_pos)
 
     with pytest.raises(TypeError):
         root.create_element("div", position=123)  # ty: ignore[invalid-argument-type]
+
+
+def test_repr():
+    dom = TreeDom()
+    assert "Document" in repr(dom.root)

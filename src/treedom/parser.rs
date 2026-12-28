@@ -23,6 +23,9 @@ pub struct ParserSink {
     lineno: cell::Cell<u64>,
     /// Detached context element created for HTML fragment parsing, freed in [`ParserSink::into_dom`].
     fragment_context_node: Option<indextree::NodeId>,
+    /// Nodes detached via [`html5ever::interface::TreeSink::remove_from_parent`];
+    /// any still-parentless subtrees are freed in [`ParserSink::into_dom`].
+    detached_nodes: cell::RefCell<Vec<indextree::NodeId>>,
 }
 
 impl ParserSink {
@@ -46,6 +49,7 @@ impl ParserSink {
             errors: cell::RefCell::new(Vec::new()),
             lineno: cell::Cell::new(1),
             fragment_context_node: None,
+            detached_nodes: cell::RefCell::new(Vec::new()),
         }
     }
 }
@@ -70,6 +74,12 @@ impl ParserSink {
             }
 
             context_id.remove_subtree(&mut dom.arena);
+        }
+
+        for id in self.detached_nodes.into_inner() {
+            if !id.is_removed(&dom.arena) && id.parent(&dom.arena).is_none() {
+                let _ = dom.remove_subtree(id);
+            }
         }
 
         dom
@@ -320,6 +330,7 @@ impl html5ever::interface::TreeSink for ParserSink {
     fn remove_from_parent(&self, target: &Self::Handle) {
         let mut dom = self.dom.borrow_mut();
         target.detach(&mut dom.arena);
+        self.detached_nodes.borrow_mut().push(*target);
     }
 
     #[inline]

@@ -20,7 +20,7 @@ impl PyQualName {
             "xmlns" => html5ever::namespace_url!("http://www.w3.org/2000/xmlns/"),
             "xlink" => html5ever::namespace_url!("http://www.w3.org/1999/xlink"),
             "svg" => html5ever::namespace_url!("http://www.w3.org/2000/svg"),
-            "mathml" => html5ever::namespace_url!("http://www.w3.org/1998/Math/MathML"),
+            "mathml" | "math" => html5ever::namespace_url!("http://www.w3.org/1998/Math/MathML"),
             "*" => html5ever::namespace_url!("*"),
             "" => html5ever::namespace_url!(""),
             _ => html5ever::Namespace::from(ns),
@@ -52,8 +52,20 @@ impl PyQualName {
     /// Copies the QualName (zero-allocation).
     ///
     /// Deprecated. This will be removed. Use `QualName.copy_with` method instead.
-    fn copy(&self) -> Self {
-        Self(self.0.clone())
+    fn copy(&self, py: pyo3::Python<'_>) -> pyo3::PyResult<Self> {
+        // SAFETY: `py` holds the GIL
+        let ret = unsafe {
+            pyo3::ffi::PyErr_WarnEx(
+                pyo3::ffi::PyExc_DeprecationWarning,
+                c"QualName.copy() is deprecated; use QualName.copy_with() instead.".as_ptr(),
+                1,
+            )
+        };
+        if ret == -1 {
+            return Err(pyo3::PyErr::fetch(py));
+        }
+
+        Ok(Self(self.0.clone()))
     }
 
     /// Copies the QualName with the new parameters.
@@ -118,14 +130,20 @@ impl PyQualName {
         self.0 < other.0
     }
 
-    fn __hash__(&self) -> u64 {
+    fn __hash__<'py>(&self, py: pyo3::Python<'py>) -> pyo3::PyResult<isize> {
+        use pyo3::types::PyAnyMethods;
         use std::hash::DefaultHasher;
         use std::hash::Hash;
         use std::hash::Hasher;
 
+        if self.0.prefix.is_none() && self.0.ns == html5ever::ns!() {
+            // `hash(QualName("div")) == hash("div")`
+            return pyo3::types::PyString::new(py, &self.0.local).hash();
+        }
+
         let mut state = DefaultHasher::new();
         self.0.hash(&mut state);
-        state.finish()
+        Ok(state.finish() as isize)
     }
 
     fn __repr__(&self) -> String {

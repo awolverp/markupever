@@ -1,26 +1,4 @@
 //! PyO3 CSS selector matching bindings (`markupever.matching`).
-//!
-//! # Key design invariants
-//!
-//! - **DFS order without recursion:** Subtrees are walked in document (pre-order
-//!   depth-first) order using `pending_parent` (the most recently entered node whose
-//!   children have not been visited yet) plus `stack` (deferred `next_sibling` subtrees).
-//! - **Safe mid-iteration mutation:** Callers may detach or remove a yielded element
-//!   in Python while iterating `for el in node.select(...)`. Because `next_sibling`
-//!   is pushed onto `stack` *before* returning a match, and because `pending_parent`
-//!   and popped stack entries are re-validated for liveness and attachment on the next
-//!   call, detached/removed nodes are skipped instead of breaking traversal or panicking.
-//! - **CSS `:scope` semantics:**
-//!   - When selecting from a non-element node (for example, `Document`), `scope` is
-//!     `None`, so the `selectors` crate resolves `:scope` to `:root`.
-//!   - When selecting from an `Element`, descendants are checked normally with
-//!     `scope = Some(opaque(root_id))`. The starting element itself is *not* matched
-//!     by ordinary selectors like `div.select("div")`; it is only yielded if it
-//!     matches *solely* because it is `:scope` (checked via
-//!     [`matching::ExpressionGroup::matches_only_as_scope`]).
-//! - **Lock ordering (`gil_used = false`):** [`PySelect`] is `frozen` and `Send + Sync`.
-//!   Whenever both locks are needed, `PySelect::state` is always acquired *before*
-//!   `PySelect::treedom` to avoid AB/BA deadlocks across threads.
 
 use crate::internal::lock;
 use crate::matching;
@@ -73,11 +51,6 @@ struct SelectState {
 
 impl SelectState {
     /// Compiles `expr` against `state`'s current DOM metadata and initializes traversal state.
-    ///
-    /// Selector compilation happens eagerly (even if `state` is a leaf or removed node) so
-    /// invalid CSS syntax always raises `ValueError` immediately at call time.
-    ///
-    /// Passing `limit == 0` configures unlimited results (`remaining = None`).
     fn new(
         state: &dom::NodeState,
         expr: &str,
@@ -150,6 +123,7 @@ fn raw_next_match(dom: &treedom::TreeDom, state: &mut SelectState) -> Option<ind
     // - `outer.select(":is(:scope, .box)")` excludes `outer` (matches even without `:scope`)
     if state.check_start {
         state.check_start = false;
+
         let Some(root_el) = matching::ElementRef::new(dom, state.root_id) else {
             // The starting element was removed before the first `__next__` call.
             state.pending_parent = None;
@@ -159,6 +133,7 @@ fn raw_next_match(dom: &treedom::TreeDom, state: &mut SelectState) -> Option<ind
         if state.root_id.first_child(arena).is_none() {
             state.pending_parent = None;
         }
+
         if let Some(scope) = state.scope
             && state.expr.matches_only_as_scope(root_el, scope, &mut state.caches)
         {
@@ -258,9 +233,6 @@ pub struct PySelect {
 
 impl PySelect {
     /// Creates a new [`PySelect`] iterator rooted at `state`.
-    ///
-    /// Returns `Err(ValueError)` if `expr` fails to parse as a CSS selector list.
-    /// Passing `limit == 0` disables the match limit.
     pub fn new(
         state: &dom::NodeState,
         expr: &str,
@@ -295,7 +267,8 @@ impl PySelect {
     fn __next__(&self) -> Option<dom::NodeState> {
         // Lock `state` before `treedom` everywhere to preserve a single lock order.
         let mut state = self.state.lock();
-        // Fast path once exhausted or `limit` has been reached: avoid touching the DOM lock.
+
+        // Fast path once exhausted or `limit` has been reached
         if state.remaining == Some(0) {
             return None;
         }
@@ -314,16 +287,13 @@ impl PySelect {
 }
 
 /// Returns the first `Element` matching `expr` under `state` after skipping `offset` matches.
-///
-/// Reuses [`SelectState`] directly with `limit = 1` under a single arena lock, avoiding
-/// the allocation and mutex overhead of constructing a [`PySelect`] object for one-shot
-/// queries.
 pub fn select_one(
     state: &dom::NodeState,
     expr: &str,
     offset: usize,
 ) -> pyo3::PyResult<Option<dom::NodeState>> {
     let mut select_state = SelectState::new(state, expr, 1, offset)?;
+
     let dom = state.treedom.lock();
     let Some(id) = next_match(&dom, &mut select_state) else {
         return Ok(None);

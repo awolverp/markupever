@@ -13,18 +13,12 @@ def test_name():
 
     el.name = QualName("p", "html")
     assert el.name == QualName("p", "html")
-    assert dom.document_kind == "html"
 
     el.name = QualName("rect", "svg", prefix="s")
     assert el.name == QualName("rect", "svg", prefix="s")
-    assert ("s", "http://www.w3.org/2000/svg") in dom.namespaces()
-
-    el.name = QualName("circle", "svg", prefix="s")
-    assert el.name == QualName("circle", "svg", prefix="s")
-    assert ("s", "http://www.w3.org/2000/svg") in dom.namespaces()
 
     el.name = "plain"
-    assert ("s", "http://www.w3.org/2000/svg") not in dom.namespaces()
+    assert el.name == QualName("plain")
 
 
 def test_flags():
@@ -65,6 +59,9 @@ def test_id_and_class_list():
     classes.append("extra")
     assert el.class_list == ["foo", "bar", "baz"]
 
+    el.attrs["class"] = "b a b c"
+    assert el.class_list == ["b", "a", "b", "c"]
+
 
 def test_attrs_assign():
     dom = TreeDom()
@@ -90,6 +87,12 @@ def test_attrs_assign():
 
     el.attrs = el.attrs
     assert el.attrs["f"] == "6"
+
+    # Duplicate keys in an iterable keep the first occurrence (HTML5 spec rule).
+    el.attrs = [("id", "id1"), ("id", "id2"), ("data-role", "button")]
+    assert len(el.attrs) == 2
+    assert el.id == "id1"
+    assert el.attrs["id"] == "id1"
 
     with pytest.raises(TypeError):
         el.attrs = "bad"  # ty: ignore[invalid-assignment]
@@ -146,6 +149,20 @@ def test_attrs_ops():
     attrs.clear()
     assert len(attrs) == 0
     assert attrs.to_dict() == {}
+
+    el.remove()
+    with pytest.raises(RuntimeError):
+        _ = len(attrs)
+    with pytest.raises(RuntimeError):
+        _ = attrs["a"]
+    with pytest.raises(RuntimeError):
+        attrs["a"] = "1"
+    with pytest.raises(RuntimeError):
+        del attrs["a"]
+    with pytest.raises(RuntimeError):
+        attrs.pop("a")
+    with pytest.raises(RuntimeError):
+        attrs.clear()
 
 
 def test_create_methods():

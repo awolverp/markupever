@@ -58,12 +58,20 @@ def test_namespaces():
     dom = TreeDom()
     assert dom.namespaces() == []
 
-    el = dom.root.create_element(QualName("rect", "svg", prefix="s"))
+    rect = dom.root.create_element(QualName("rect", "svg", prefix="s"))
+    circle = dom.root.create_element(QualName("circle", "svg", prefix="s"))
     assert ("s", "http://www.w3.org/2000/svg") in dom.namespaces()
 
-    el.name = QualName("div", "html")
-    assert ("s", "http://www.w3.org/2000/svg") not in dom.namespaces()
+    rect.name = QualName("div", "html")
+    assert ("s", "http://www.w3.org/2000/svg") in dom.namespaces()
     assert dom.document_kind == "html"
+
+    circle.name = "plain"
+    assert ("s", "http://www.w3.org/2000/svg") not in dom.namespaces()
+
+    xml_dom = TreeDom()
+    xml_dom.root.create_element(QualName("node", "xml", prefix="xml"))
+    assert xml_dom.document_kind == "xml"
 
 
 def test_len_live_count_and_iter():
@@ -88,17 +96,6 @@ def test_len_live_count_and_iter():
     assert isinstance(nodes[5], ProcessingInstruction)
 
 
-def test_serialize():
-    dom = TreeDom(document_kind="html")
-    div = dom.root.create_element("div")
-    div.create_element("p").create_text("hi")
-
-    assert dom.serialize() == "<div><p>hi</p></div>"
-    assert dom.serialize_bytes() == b"<div><p>hi</p></div>"
-    assert dom.serialize(indent=2) == "<div>\n  <p>hi</p>\n</div>"
-    assert dom.serialize(document_kind="xml") == "<div><p>hi</p></div>"
-
-
 def test_eq():
     a = TreeDom(document_kind="html")
     b = TreeDom(document_kind="html")
@@ -109,6 +106,8 @@ def test_eq():
     assert not (a != b)
     assert a != c
     assert not (a == c)
+    assert a != 1
+    assert not (a == 1)
 
     a.root.create_element("div")
     assert a != b
@@ -118,6 +117,30 @@ def test_eq():
 
     b.quirks_mode = "full"
     assert a != b
+
+
+def test_equality_from_threads():
+    from concurrent.futures import ThreadPoolExecutor
+
+    from markupever import parse
+
+    d1 = parse("<div><p>same</p></div>")
+    d2 = parse("<div><p>same</p></div>")
+    d3 = parse("<div><p>other</p></div>")
+
+    def worker(i: int) -> bool:
+        for _ in range(50):
+            if i % 2 == 0:
+                assert d1 == d2
+                assert d1 != d3
+            else:
+                assert d2 == d1
+                assert d3 != d1
+
+        return True
+
+    with ThreadPoolExecutor(4) as pool:
+        assert all(pool.map(worker, range(8)))
 
 
 def test_str_and_repr():

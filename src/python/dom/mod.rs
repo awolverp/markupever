@@ -68,11 +68,22 @@ pub struct PyTreeDom(pub lock::ArcMutex<treedom::TreeDom>);
 #[pyo3::pymethods]
 impl PyBaseNode {
     /// Owning `TreeDom` instance for this node.
-    // TODO: Deprecated.
     #[getter]
     #[inline(always)]
-    fn tree(&self) -> PyTreeDom {
-        self.treedom()
+    fn tree(&self, py: pyo3::Python<'_>) -> pyo3::PyResult<PyTreeDom> {
+        // SAFETY: `py` holds the GIL.
+        let ret = unsafe {
+            pyo3::ffi::PyErr_WarnEx(
+                pyo3::ffi::PyExc_DeprecationWarning,
+                c"BaseNode.tree is deprecated; use BaseNode.treedom instead.".as_ptr(),
+                1,
+            )
+        };
+        if ret == -1 {
+            return Err(pyo3::PyErr::fetch(py));
+        }
+
+        Ok(self.treedom())
     }
 
     /// Owning `TreeDom` instance for this node.

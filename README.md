@@ -59,10 +59,10 @@ for element in dom.select("div.section > p:nth-child(1)"):
 Creating a DOM from zero:
 
 ```python
-from markupever import dom
+from markupever import Document, TreeDom
 
-dom = dom.TreeDom()
-root: dom.Document = dom.root()
+dom = TreeDom()
+root: Document = dom.root
 
 root.create_doctype("html")
 
