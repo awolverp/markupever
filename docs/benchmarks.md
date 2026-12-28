@@ -22,7 +22,6 @@ The benchmark uses the `medium` synthetic corpus so anyone can reproduce it with
 
 - **Corpus (`parse`, `serialize_*`, `select`):** 20 deterministic HTML5 documents totaling **249.0 KiB** UTF-8 (each with 12 `<section>` blocks containing headings, links, lists, comments, cards, and tables).
 - **Build tree (`build`):** 1 document with 12 sections × 8 list items per section.
-- **Skipped targets:** `selectolax` was not installed, and `html5-parser` (`gumbo`) could not run due to a `libxml2` version mismatch with `lxml` (`2.15.4` vs `2.14.6`). `turbohtml` is currently wired into the `parse` suite only.
 - **`bs4` backend:** BeautifulSoup was benchmarked with the stdlib `html.parser` backend.
 
 ??? note "CSS selectors used in the `select` suite"

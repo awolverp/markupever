@@ -210,7 +210,7 @@ jobs:
           path: dist
 
   build-macos:
-    runs-on: macos-latest
+    runs-on: macos-15
     strategy:
       matrix:
         platform:
