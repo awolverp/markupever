@@ -31,7 +31,7 @@ It offers you a small dependency which helps you to:
 - 💎 **CSS Selectors**: Query HTML and XML with standard CSS selectors, namespaces, `:scope`, `limit`, and `offset`.
 - 🔥 **Streaming**: Incrementally parse `str` or `bytes` chunks via `Parser` or `parse_file()`.
 - 🧶 **Thread-safe**: Safe to share DOM trees across threads, with free-threaded Python support.
-- 🔧 **Tested and correct**: Is tested against the web platform html5 treebuilder fixtures, and fuzzing.
+- 🔧 **Tested and correct**: Tested against the web platform html5 treebuilder fixtures, and fuzzing.
 
 ## Installation
 
