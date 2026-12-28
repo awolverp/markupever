@@ -25,7 +25,7 @@ strum = { version = "0.28.0", default-features = false, features = ["std", "deri
 xml5ever = "0.40.0"
 
 [features]
-default = ["nightly", "extension-module"]
+default = ["extension-module"]
 extension-module = ["pyo3/extension-module"]
 nightly = ["smallvec/nightly", "rustc-hash/nightly"]
 
