@@ -7,7 +7,8 @@ on:
 
   workflow_dispatch:
 
-permissions: {}
+permissions:
+  contents: read
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -17,6 +18,8 @@ env:
   (^_^): &interpreters "3.10 3.11 3.12 3.13 3.14 3.14t 3.15 3.15t pypy3.11"
   ○_○: &interpreters_without_pypy "3.10 3.11 3.12 3.13 3.14 3.14t 3.15 3.15t"
   (o_o): &interpreters_win_arm64 "3.11 3.12 3.13 3.14 3.14t 3.15 3.15t"
+
+  UV_FROZEN: true
 
 jobs:
   build-linux:
@@ -77,11 +80,13 @@ jobs:
       - uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1.51.0
         with:
           target: ${{ matrix.platform.target }}
+          rust-toolchain: nightly
           sccache: ${{ github.ref_type != 'tag' }}
           manylinux: auto
           args: >-
             --release
             --locked
+            --features nightly
             --out dist
             --interpreter ${{ matrix.platform.interpreter }}
             --compatibility pypi
@@ -136,11 +141,13 @@ jobs:
       - uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1.51.0
         with:
           target: ${{ matrix.platform.target }}
+          rust-toolchain: nightly
           sccache: ${{ github.ref_type != 'tag' }}
           manylinux: musllinux_1_2
           args: >-
             --release
             --locked
+            --features nightly
             --out dist
             --interpreter ${{ matrix.platform.interpreter }}
             --compatibility pypi
@@ -187,10 +194,12 @@ jobs:
       - uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1.51.0
         with:
           target: ${{ matrix.platform.target }}
+          rust-toolchain: nightly
           sccache: ${{ github.ref_type != 'tag' }}
           args: >-
             --release
             --locked
+            --features nightly
             --out dist
             --interpreter ${{ matrix.platform.interpreter }}
             --compatibility pypi
@@ -201,7 +210,7 @@ jobs:
           path: dist
 
   build-macos:
-    runs-on: macos-latest
+    runs-on: macos-15
     strategy:
       matrix:
         platform:
@@ -220,10 +229,12 @@ jobs:
       - uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1.51.0
         with:
           target: ${{ matrix.platform.target }}
+          rust-toolchain: nightly
           sccache: ${{ github.ref_type != 'tag' }}
           args: >-
             --release
             --locked
+            --features nightly
             --out dist
             --interpreter ${{ matrix.platform.interpreter }}
             --compatibility pypi

@@ -1,0 +1,4 @@
+imports_granularity = "Item"
+single_line_let_else_max_width = 80
+max_width = 100
+use_small_heuristics = "Max"

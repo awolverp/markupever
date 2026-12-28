@@ -1,0 +1,88 @@
+[project]
+site_name = "MarkupEver"
+site_url = "https://awolverp.github.io/markupever"
+site_description = "Fast, memory-efficient, thread-safe HTML5 & XML parsing and CSS querying library for Python, written in Rust."
+site_author = "awolverp"
+copyright = "Copyright &copy; awolverp"
+
+repo_name = "awolverp/markupever"
+repo_url = "https://github.com/awolverp/markupever"
+edit_uri = "edit/master/docs/"
+
+docs_dir = "docs"
+site_dir = "site"
+
+nav = [
+    { "Home" = "index.md" },
+    { "Getting Started" = "getting-started.md" },
+    { "Guides" = [
+        { "Parsing" = "parsing.md" },
+        { "DOM & Mutation" = "dom.md" },
+        { "Traversal & Text" = "traversal.md" },
+        { "CSS Querying" = "querying.md" },
+        { "Serialization" = "serialization.md" },
+    ] },
+    { "Examples" = "examples.md" },
+    { "Migration (v0 → v1)" = "migration.md" },
+    { "Benchmarks" = "benchmarks.md" },
+]
+
+[project.theme]
+language = "en"
+logo = "assets/favicon.png"
+favicon = "assets/favicon.png"
+
+features = [
+    "navigation.instant",
+    "navigation.instant.progress",
+    "navigation.tabs",
+    "navigation.sections",
+    "navigation.top",
+    "navigation.footer",
+    "toc.follow",
+    "search.suggest",
+    "search.highlight",
+    "content.code.copy",
+    "content.code.annotate",
+    "content.tabs.link",
+]
+
+[project.theme.font]
+text = "Inter"
+code = "Fira Code"
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme: light)"
+scheme = "default"
+primary = "slate"
+toggle = { icon = "lucide/sun", name = "Switch to dark mode" }
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme: dark)"
+scheme = "slate"
+primary = "black"
+toggle = { icon = "lucide/moon", name = "Switch to light mode" }
+
+[project.markdown_extensions.admonition]
+[project.markdown_extensions.attr_list]
+[project.markdown_extensions.md_in_html]
+[project.markdown_extensions.abbr]
+[project.markdown_extensions.tables]
+[project.markdown_extensions.toc]
+permalink = true
+
+[project.markdown_extensions.pymdownx.details]
+[project.markdown_extensions.pymdownx.inlinehilite]
+[project.markdown_extensions.pymdownx.superfences]
+
+[project.markdown_extensions.pymdownx.tabbed]
+alternate_style = true
+
+[project.markdown_extensions.pymdownx.highlight]
+anchor_linenums = true
+line_spans = "__span"
+pygments_lang_class = true
+
+[project.markdown_extensions.pymdownx.emoji]
+emoji_generator = "zensical.extensions.emoji.to_svg"
+emoji_index = "zensical.extensions.emoji.twemoji"

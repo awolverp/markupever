@@ -1,78 +1,70 @@
-#![forbid(unsafe_code)]
+#![allow(unsafe_op_in_unsafe_fn)]
+#![allow(stable_features)] // optimize_attribute is stable since 1.102 nightly
+#![cfg_attr(feature = "nightly", feature(optimize_attribute))]
 
-use pyo3::prelude::*;
+mod internal;
 
-extern crate matching;
-extern crate treedom;
+mod matching;
+mod treedom;
 
-mod iter;
-mod nodes;
-mod parser;
-mod qualname;
-mod select;
-mod tools;
-mod tree;
+mod python_repr;
 
-#[pyfunction]
-fn _is_node_impl(object: &pyo3::Bound<'_, pyo3::PyAny>) -> bool {
-    use pyo3::type_object::PyTypeInfo;
+mod python;
 
-    nodes::PyDocument::is_exact_type_of(object)
-        || nodes::PyDoctype::is_exact_type_of(object)
-        || nodes::PyComment::is_exact_type_of(object)
-        || nodes::PyText::is_exact_type_of(object)
-        || nodes::PyElement::is_exact_type_of(object)
-        || nodes::PyProcessingInstruction::is_exact_type_of(object)
-}
-
-#[pymodule(gil_used = false)]
-mod _rustlib {
-    use pyo3::PyResult;
+/// Register nested `#[pymodule]` exports in `sys.modules`.
+///
+/// https://github.com/PyO3/pyo3/issues/759#issuecomment-4041245073
+#[cold]
+#[inline(never)]
+fn register_submodules(
+    module: &pyo3::Bound<'_, pyo3::types::PyModule>,
+    path: &str,
+) -> pyo3::PyResult<()> {
+    use pyo3::types::PyAnyMethods;
     use pyo3::types::PyModuleMethods;
 
+    let py = module.py();
+    let sys_modules = py.import("sys")?.getattr("modules")?;
+    for submod_name in module.index()? {
+        let submod_name = submod_name.extract::<String>()?;
+        let submod = module.getattr(&submod_name)?;
+        let modpath = format!("{path}.{submod_name}");
+
+        if let Ok(submod) = submod.cast::<pyo3::types::PyModule>() {
+            submod.setattr("__name__", &modpath)?;
+            if let Some((package, _)) = modpath.rsplit_once('.') {
+                submod.setattr("__package__", package)?;
+            }
+
+            register_submodules(submod, &modpath)?;
+            sys_modules.set_item(&modpath, submod)?;
+        }
+    }
+
+    Ok(())
+}
+
+#[pyo3::pymodule(gil_used = false)]
+mod _rustlib {
     #[pymodule_export]
-    use crate::qualname::PyQualName;
+    use super::python::dom_module;
 
     #[pymodule_export]
-    use crate::parser::{PyHtmlOptions, PyParser, PyXmlOptions};
+    use super::python::iterators_module;
 
     #[pymodule_export]
-    use crate::tree::PyTreeDom;
+    use super::python::matching_module;
 
     #[pymodule_export]
-    use crate::nodes::{
-        PyAttrsList, PyAttrsListItems, PyComment, PyDoctype, PyDocument, PyElement,
-        PyProcessingInstruction, PyText,
-    };
-
-    #[pymodule_export]
-    use crate::select::PySelect;
-
-    #[pymodule_export]
-    use crate::parser::{parse, serialize};
-
-    #[pymodule_export]
-    use crate::_is_node_impl;
-
-    #[pymodule_export]
-    use crate::nodes::_node_text;
-
-    #[pymodule_export]
-    const QUIRKS_MODE_FULL: u8 = crate::tools::QUIRKS_MODE_FULL;
-
-    #[pymodule_export]
-    const QUIRKS_MODE_LIMITED: u8 = crate::tools::QUIRKS_MODE_LIMITED;
-
-    #[pymodule_export]
-    const QUIRKS_MODE_OFF: u8 = crate::tools::QUIRKS_MODE_OFF;
+    use super::python::parser_module;
 
     #[pymodule_init]
-    fn init(m: &pyo3::Bound<'_, pyo3::types::PyModule>) -> PyResult<()> {
-        m.add("__version__", env!("CARGO_PKG_VERSION"))?;
-        m.add("__author__", "Ali Pooralijan <awolverp@gmail.com>")?;
+    #[cold]
+    fn init(m: &pyo3::Bound<'_, pyo3::types::PyModule>) -> pyo3::PyResult<()> {
+        use pyo3::types::PyAnyMethods;
+        use pyo3::types::PyModuleMethods;
 
-        crate::iter::register_iter_module(m)?;
-
-        Ok(())
+        let mod_path = m.name()?.extract::<String>()?;
+        super::register_submodules(m, &mod_path)
     }
 }
