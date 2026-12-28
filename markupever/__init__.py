@@ -81,7 +81,7 @@ def parse_file(
         path: A file path (`str`, `bytes`, or `os.PathLike`) or an open readable file-like
             object returning `str` or `bytes` chunks. File paths are opened in binary mode
             and closed automatically; caller-provided file-like objects are left open.
-        options: Parsing configuration — an `HtmlOptions`, `XmlOptions`, `"html"`, or `"xml"`.
+        options: Parsing configuration. an `HtmlOptions`, `XmlOptions`, `"html"`, or `"xml"`.
             Defaults to `"html"`.
         chunk_size: Maximum number of bytes or characters read per iteration (default `10240`).
             Must be greater than `0`.

@@ -343,7 +343,7 @@ impl PartialEq for ElementAttrs {
             return false;
         }
 
-        // Fast path: attributes are in the same order — O(N).
+        // Fast path: attributes are in the same order
         let mismatch =
             self.attrs.iter().zip(&other.attrs).position(|((k1, v1), (k2, v2))| {
                 k1.local != k2.local || k1.ns != k2.ns || v1 != v2

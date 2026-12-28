@@ -165,7 +165,7 @@ class Parser:
         """Creates a new `Parser`.
 
         Args:
-            options: Parsing configuration — an `HtmlOptions`, `XmlOptions`, `"html"`, or `"xml"`.
+            options: Parsing configuration. an `HtmlOptions`, `XmlOptions`, `"html"`, or `"xml"`.
                 Defaults to `"html"` (equivalent to `HtmlOptions()`).
             capacity: Minimum number of DOM node slots to pre-allocate in the internal arena.
                 Use this when you roughly know the document size upfront to avoid arena

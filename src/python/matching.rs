@@ -32,7 +32,7 @@ struct SelectState {
     ///
     /// Initialized to `Some(root_id)` so traversal begins with `root_id`'s children.
     /// After a matching element with children is yielded, this stores that yielded
-    /// element so the next call descends into its subtree—unless the caller detached
+    /// element so the next call descends into its subtree, unless the caller detached
     /// or removed it in the meantime.
     pending_parent: Option<indextree::NodeId>,
     /// Deferred sibling nodes waiting to be explored after the current branch finishes,
@@ -142,7 +142,7 @@ fn raw_next_match(dom: &treedom::TreeDom, state: &mut SelectState) -> Option<ind
     }
 
     // Step 2: Pick where to resume the DFS walk.
-    // Prefer descending into `pending_parent`'s first child—provided that parent is still
+    // Prefer descending into `pending_parent`'s first child, provided that parent is still
     // live and still attached (except `root_id` itself, which may be `Document` or an orphan
     // element). Otherwise, backtrack to the next live, attached sibling on `stack`.
     let mut current = state

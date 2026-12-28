@@ -408,6 +408,7 @@ def test_parser_mixed_str_and_bytes_utf8():
         "world</p>",
     ):
         parser.process(chunk)
+
     parser.finish()
     assert parser.errors() == []
     assert parser.into_dom().root.serialize() == "<p>Café € 😀 world</p>"

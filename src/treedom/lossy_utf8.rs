@@ -3,8 +3,8 @@
 /// Accepts both pre-validated `&str` chunks (zero re-validation) and arbitrary raw `&[u8]`
 /// chunks (buffering 1–3 trailing incomplete bytes across chunk boundaries). Invalid or
 /// truncated byte sequences emit `U+FFFD` (`\u{FFFD}`) and record a parse error on the
-/// underlying sink—matching `tendril::stream::Utf8LossyDecoder` while also allowing callers
-/// to mix `bytes` and `str` chunks cleanly in the same stream.
+/// underlying sink (matching `tendril::stream::Utf8LossyDecoder` while also allowing callers
+/// to mix `bytes` and `str` chunks cleanly in the same stream).
 pub struct LossyUtf8Decoder<S> {
     inner: S,
     /// Trailing incomplete UTF-8 prefix carried over from the previous `bytes` chunk.

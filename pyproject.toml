@@ -37,6 +37,9 @@ dev = [
 build = ["maturin>=1.14.1"]
 lint = ["ruff>=0.16.10", "ty>=1.5.0", "pre-commit>=4.6.2"]
 test = ["pytest>=9.1.1", "hypothesis>=6.0.0"]
+docs = [
+    "zensical>=0.0.67",
+]
 
 [build-system]
 requires = ["maturin>=1.7,<2.0"]
