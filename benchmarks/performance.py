@@ -1,20 +1,21 @@
 """
 Benchmark suite for MarkupEver (v1.0+) against optional Python HTML parsers.
 
-No external dataset is required: by default it generates a
-deterministic synthetic corpus of realistic HTML5 documents. You can also pass
-your own HTML files via `--html-dir` or `--files`.
+Uses a real-world HTML corpus downloaded into `benchmarks/corpus/` (via
+`--fetch-corpus`), local HTML files (`--html-dir` / `--files`), or an explicit
+synthetic fallback (`--synthetic`).
 
 Suites covered (`--suite`):
-  - parse              Parse HTML strings (and UTF-8 bytes / exact_errors for markupever)
+  - parse              Parse HTML strings (plus UTF-8 bytes / exact_errors for MarkupEver)
   - serialize_compact  Serialize an already-parsed DOM without pretty-printing
   - serialize_pretty   Serialize an already-parsed DOM with indentation / pretty-printing
-  - build              Build a realistic DOM tree from scratch
-  - select             Run CSS selectors against an already-parsed DOM
+  - build              Build a DOM tree programmatically from scratch
+  - select             Run realistic CSS selectors against an already-parsed DOM
 
-Useful command:
+Quick start:
 ```
 make build-prod
+uv run --no-sync python benchmarks/performance.py --fetch-corpus
 uv run --no-sync \
     --with selectolax \
     --with lxml \
@@ -25,35 +26,77 @@ uv run --no-sync \
     --with html5-parser \
     --with turbohtml \
     --with parsel \
-    python benchmarks/performance.py
+    python benchmarks/performance.py --json benchmarks/results.json
+```
+
+Render human-readable Zensical Markdown from saved results:
+```
+uv run --no-sync python benchmarks/performance.py \
+    --markdown-from benchmarks/results.json \
+    --markdown-out docs/benchmarks.md
 ```
 """
 
 import argparse
+import datetime
 import gc
+import html as html_lib
 import importlib
+import importlib.metadata
 import json
+import math
 import pathlib
+import platform
+import statistics
 import sys
 import time
+import urllib.error
+import urllib.request
 from collections.abc import Callable
 from typing import Any
 
-# Preset sizes: (doc_count, sections_per_doc, items_per_section)
+BENCH_DIR = pathlib.Path(__file__).resolve().parent
+CORPUS_DIR = BENCH_DIR / "corpus"
+MANIFEST_PATH = CORPUS_DIR / "manifest.json"
+
+# Curated list of diverse real-world public HTML pages for `--fetch-corpus`.
+REAL_CORPUS_URLS: tuple[tuple[str, str], ...] = (
+    ("wikipedia_html.html", "https://en.wikipedia.org/wiki/HTML"),
+    ("wikipedia_python.html", "https://en.wikipedia.org/wiki/Python_(programming_language)"),
+    ("wikipedia_rust.html", "https://en.wikipedia.org/wiki/Rust_(programming_language)"),
+    ("wikipedia_web_browser.html", "https://en.wikipedia.org/wiki/Web_browser"),
+    ("python_docs_index.html", "https://docs.python.org/3/"),
+    ("python_docs_html_parser.html", "https://docs.python.org/3/library/html.parser.html"),
+    ("python_docs_etree.html", "https://docs.python.org/3/library/xml.etree.elementtree.html"),
+    ("pep_8.html", "https://peps.python.org/pep-0008/"),
+    ("mdn_html.html", "https://developer.mozilla.org/en-US/docs/Web/HTML"),
+    ("mdn_css_selectors.html", "https://developer.mozilla.org/en-US/docs/Web/CSS/CSS_selectors"),
+    ("rust_book_intro.html", "https://doc.rust-lang.org/book/ch01-00-getting-started.html"),
+    ("hacker_news.html", "https://news.ycombinator.com/"),
+    ("pypi_requests.html", "https://pypi.org/project/requests/"),
+    ("github_html5ever.html", "https://github.com/servo/html5ever"),
+    ("w3c_home.html", "https://www.w3.org/"),
+    ("example_rfc9110.html", "https://www.rfc-editor.org/rfc/rfc9110.html"),
+)
+
+# Synthetic fallback presets: (doc_count, sections_per_doc, items_per_section)
 SIZE_PRESETS: dict[str, tuple[int, int, int]] = {
     "small": (10, 4, 4),
     "medium": (20, 12, 8),
     "large": (20, 40, 15),
 }
 
+# Universal CSS selectors that match real-world web pages (and synthetic pages).
 SELECTORS: tuple[str, ...] = (
     "a[href]",
-    "div.card > p",
-    "section#section-0 li.item",
-    "table tbody tr:nth-child(even) td",
-    "article h2, article p.summary",
-    "li:not(.disabled)",
-    "nav a[href^='/']",
+    "img[src]",
+    "meta[content]",
+    "div p",
+    "ul > li",
+    "h1, h2, h3",
+    "a[href^='http']",
+    "div[class]",
+    "li:not(:first-child)",
 )
 
 ALL_SUITES: tuple[str, ...] = (
@@ -70,19 +113,69 @@ ALL_PARSERS: tuple[str, ...] = (
     "markupever_exact",
     "selectolax",
     "lxml",
+    "parsel",
+    "turbohtml",
+    "bs4_lxml",
+    "bs4_html_parser",
     "bs4",
     "justhtml",
     "html5lib",
     "gumbo",
-    "turbohtml",
-    "parsel",
     "html.parser",
     "stdlib.etree",
 )
 
+DISPLAY_NAMES: dict[str, str] = {
+    "markupever": "MarkupEver",
+    "markupever_bytes": "MarkupEver (bytes)",
+    "markupever_exact": "MarkupEver (exact_errors)",
+    "selectolax": "Selectolax (Lexbor)",
+    "lxml": "lxml",
+    "parsel": "Parsel",
+    "turbohtml": "turbohtml",
+    "bs4_lxml": "BeautifulSoup (lxml)",
+    "bs4_html_parser": "BeautifulSoup (html.parser)",
+    "bs4": "BeautifulSoup",
+    "justhtml": "JustHTML",
+    "html5lib": "html5lib",
+    "gumbo": "html5-parser (Gumbo)",
+    "html.parser": "html.parser (stdlib)",
+    "stdlib.etree": "ElementTree (stdlib)",
+}
+
+# Secondary MarkupEver variants kept out of primary visual bar charts so charts stay scannable.
+SECONDARY_VARIANTS: frozenset[str] = frozenset({"markupever_bytes", "markupever_exact"})
+
+SUITE_META: dict[str, tuple[str, str, bool]] = {
+    # suite_id: (human title, short description, higher_is_better_throughput)
+    "parse": ("Parsing", "Parses every HTML document in the corpus into a DOM tree.", True),
+    "serialize_compact": ("Serialization (Compact)", "Writes pre-parsed DOMs back to HTML with no indentation.", True),
+    "serialize_pretty": ("Serialization (Pretty)", "Writes pre-parsed DOMs back to indented, readable HTML.", True),
+    "select": ("CSS Selectors", "Runs 9 common CSS selectors against every pre-parsed document.", False),
+    "build": ("DOM Building", "Constructs a DOM tree programmatically from scratch.", False),
+}
+
+DIST_NAMES: tuple[str, ...] = (
+    "markupever",
+    "selectolax",
+    "lxml",
+    "cssselect",
+    "parsel",
+    "turbohtml",
+    "beautifulsoup4",
+    "justhtml",
+    "html5lib",
+    "html5-parser",
+)
+
+
+# ---------------------------------------------------------------------------
+# Corpus loading & fetching
+# ---------------------------------------------------------------------------
+
 
 def _generate_document(doc_index: int, sections: int, items: int) -> str:
-    """Generate a realistic, deterministic HTML5 document."""
+    """Generate a deterministic synthetic HTML5 document (for --synthetic smoke tests)."""
     parts: list[str] = [
         "<!DOCTYPE html>",
         '<html lang="en">',
@@ -115,7 +208,7 @@ def _generate_document(doc_index: int, sections: int, items: int) -> str:
             cls = "item disabled" if i % 5 == 0 else "item active"
             parts.append(f'<li class="{cls}" data-item="{i}">Item {s}-{i}</li>')
         parts.append("</ul>")
-        parts.append('<div class="card"><p>Card body content.</p><br></div>')
+        parts.append(f'<div class="card"><p>Card body content.</p><img src="/img/{s}.png" alt="s{s}"><br></div>')
         parts.append("<table><thead><tr><th>Name</th><th>Value</th></tr></thead><tbody>")
         for i in range(max(2, items // 2)):
             parts.append(f"<tr><td>Key {s}-{i}</td><td>{s * 100 + i}</td></tr>")
@@ -125,46 +218,151 @@ def _generate_document(doc_index: int, sections: int, items: int) -> str:
     return "\n".join(parts)
 
 
-def load_corpus(args: argparse.Namespace) -> list[tuple[str, str]]:
-    """Load HTML documents from --files, --html-dir, or the synthetic preset."""
+def fetch_corpus(corpus_dir: pathlib.Path = CORPUS_DIR, force: bool = False) -> None:
+    """Download curated real-world HTML pages into `corpus_dir`."""
+    corpus_dir.mkdir(parents=True, exist_ok=True)
+    manifest: list[dict[str, Any]] = []
+    downloaded = 0
+    skipped = 0
+
+    for filename, url in REAL_CORPUS_URLS:
+        dest = corpus_dir / filename
+        if dest.exists() and not force:
+            size = dest.stat().st_size
+            manifest.append({"file": filename, "url": url, "bytes": size})
+            skipped += 1
+            print(f"SKIP  {filename} ({size / 1024:.1f} KiB, already exists)")
+            continue
+
+        req = urllib.request.Request(
+            url,
+            headers={
+                "User-Agent": "markupever-benchmark/1.0 (+https://github.com/awolverp/markupever)",
+                "Accept": "text/html,application/xhtml+xml",
+            },
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=20) as resp:
+                raw = resp.read()
+        except (urllib.error.URLError, TimeoutError, OSError) as exc:
+            print(f"FAIL  {filename} ({url}): {exc}")
+            continue
+
+        dest.write_bytes(raw)
+        manifest.append({"file": filename, "url": url, "bytes": len(raw)})
+        downloaded += 1
+        print(f"OK    {filename} ({len(raw) / 1024:.1f} KiB)")
+
+    if not manifest:
+        print("ERROR: No corpus files downloaded.", file=sys.stderr)
+        sys.exit(1)
+
+    (corpus_dir / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+    total_kib = sum(item["bytes"] for item in manifest) / 1024
+    print(
+        f"\nCorpus ready in {corpus_dir}: {len(manifest)} pages ({total_kib:.1f} KiB) | downloaded={downloaded}, skipped={skipped}"
+    )
+
+
+def load_corpus(args: argparse.Namespace) -> tuple[list[tuple[str, str]], dict[str, Any]]:
+    """Load HTML documents from --files, --html-dir, benchmarks/corpus/, or --synthetic."""
     docs: list[tuple[str, str]] = []
+    info: dict[str, Any] = {}
+
     if args.files:
         for path in args.files:
             docs.append((path.name, path.read_text(encoding="utf-8", errors="replace")))
+        info["source"] = "files"
     elif args.html_dir:
         if not args.html_dir.is_dir():
-            print(f"ERROR: --html-dir does not exist or is not a directory: {args.html_dir}")
+            print(f"ERROR: --html-dir does not exist or is not a directory: {args.html_dir}", file=sys.stderr)
             sys.exit(1)
         files = sorted(args.html_dir.glob("*.html")) + sorted(args.html_dir.glob("*.htm"))
         if not files:
-            print(f"ERROR: No .html/.htm files found in {args.html_dir}")
+            print(f"ERROR: No .html/.htm files found in {args.html_dir}", file=sys.stderr)
             sys.exit(1)
         for path in files:
             docs.append((path.name, path.read_text(encoding="utf-8", errors="replace")))
-    else:
+        info["source"] = str(args.html_dir)
+    elif args.synthetic:
         doc_count, sections, items = SIZE_PRESETS[args.size]
         for idx in range(doc_count):
             docs.append((f"synthetic-{idx}.html", _generate_document(idx, sections, items)))
-    return docs
+        info["source"] = f"synthetic ({args.size})"
+    else:
+        files = sorted(CORPUS_DIR.glob("*.html")) + sorted(CORPUS_DIR.glob("*.htm")) if CORPUS_DIR.is_dir() else []
+        if not files:
+            print(
+                f"ERROR: No real-world corpus found in {CORPUS_DIR}.\n"
+                "Run `python benchmarks/performance.py --fetch-corpus` to download one,\n"
+                "pass `--html-dir` / `--files`, or use `--synthetic` for a quick offline smoke test.",
+                file=sys.stderr,
+            )
+            sys.exit(1)
+        for path in files:
+            docs.append((path.name, path.read_text(encoding="utf-8", errors="replace")))
+        info["source"] = "real-world corpus (benchmarks/corpus)"
+        if MANIFEST_PATH.exists():
+            try:
+                manifest = json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
+                info["urls"] = {m["file"]: m["url"] for m in manifest if "file" in m and "url" in m}
+            except json.JSONDecodeError:
+                pass
+
+    info["doc_count"] = len(docs)
+    info["total_bytes"] = sum(len(h.encode("utf-8")) for _, h in docs)
+    info["files"] = [name for name, _ in docs]
+    return docs, info
 
 
-def _summarize(times: list[float], total_bytes: int, doc_count: int, errors: int) -> dict[str, Any]:
-    total = sum(times)
-    mean = total / len(times) if times else 0.0
-    # Throughput accounts for total bytes processed across all timed iterations
-    iterations = len(times)
-    mb_per_sec = ((total_bytes * iterations) / (1024 * 1024)) / total if total > 0 and total_bytes > 0 else 0.0
-    return {
+# ---------------------------------------------------------------------------
+# Timing & environment metadata
+# ---------------------------------------------------------------------------
+
+
+def _percentile(sorted_vals: list[float], pct: float) -> float:
+    if not sorted_vals:
+        return 0.0
+    if len(sorted_vals) == 1:
+        return sorted_vals[0]
+    pos = (len(sorted_vals) - 1) * pct
+    low = math.floor(pos)
+    high = math.ceil(pos)
+    if low == high:
+        return sorted_vals[low]
+    return sorted_vals[low] + (sorted_vals[high] - sorted_vals[low]) * (pos - low)
+
+
+def _summarize(
+    times: list[float],
+    total_bytes: int,
+    doc_count: int,
+    errors: int,
+    matches: int | None = None,
+) -> dict[str, Any]:
+    ordered = sorted(times)
+    total = sum(ordered)
+    mean = total / len(ordered) if ordered else 0.0
+    median = statistics.median(ordered) if ordered else 0.0
+    std_dev = statistics.stdev(ordered) if len(ordered) > 1 else 0.0
+    mb_per_sec = ((total_bytes) / (1024 * 1024)) / median if median > 0 and total_bytes > 0 else 0.0
+    summary: dict[str, Any] = {
         "total_time": total,
+        "median_time": median,
         "mean_time": mean,
-        "min_time": min(times) if times else 0.0,
-        "max_time": max(times) if times else 0.0,
+        "min_time": ordered[0] if ordered else 0.0,
+        "max_time": ordered[-1] if ordered else 0.0,
+        "p95_time": _percentile(ordered, 0.95),
+        "std_dev": std_dev,
         "mb_per_sec": mb_per_sec,
-        "iterations": iterations,
+        "iterations": len(ordered),
         "doc_count": doc_count,
         "total_bytes": total_bytes,
         "errors": errors,
     }
+    if matches is not None:
+        summary["matches"] = matches
+    return summary
 
 
 def _run_timed(
@@ -173,10 +371,12 @@ def _run_timed(
     iterations: int,
     total_bytes: int,
     doc_count: int,
+    record_matches: bool = False,
 ) -> dict[str, Any]:
-    """Run warmup + timed iterations, returning summary stats."""
+    """Run fixed warmup + timed iterations, returning summary stats."""
+    last_result = 0
     for _ in range(warmup):
-        fn()
+        last_result = fn()
 
     times: list[float] = []
     errors = 0
@@ -184,23 +384,99 @@ def _run_timed(
         gc.collect()
         start = time.perf_counter()
         try:
-            _ = fn()
+            last_result = fn()
         except Exception:
             errors += 1
             continue
         times.append(time.perf_counter() - start)
 
-    return _summarize(times, total_bytes, doc_count, errors)
+    return _summarize(times, total_bytes, doc_count, errors, matches=last_result if record_matches else None)
 
 
-# ---------------------------------------------------------------------------
-# Parse suite
-# ---------------------------------------------------------------------------
+def _cpu_model() -> str:
+    cpuinfo = pathlib.Path("/proc/cpuinfo")
+    if cpuinfo.exists():
+        for line in cpuinfo.read_text(encoding="utf-8", errors="ignore").splitlines():
+            if line.lower().startswith("model name"):
+                _, _, value = line.partition(":")
+                return value.strip()
+    return platform.processor() or "unknown"
+
+
+def _collect_metadata(
+    args: argparse.Namespace,
+    corpus_info: dict[str, Any],
+    build_sections: int,
+    build_items: int,
+) -> dict[str, Any]:
+    versions: dict[str, str] = {}
+    for dist in DIST_NAMES:
+        try:
+            versions[dist] = importlib.metadata.version(dist)
+        except importlib.metadata.PackageNotFoundError:
+            continue
+    return {
+        "timestamp": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
+        "python": platform.python_version(),
+        "python_impl": platform.python_implementation(),
+        "platform": platform.platform(),
+        "cpu": _cpu_model(),
+        "warmup": args.warmup,
+        "iterations": args.iterations,
+        "build_shape": {"sections": build_sections, "items_per_section": build_items},
+        "selectors": list(SELECTORS),
+        "corpus": corpus_info,
+        "versions": versions,
+    }
 
 
 def _import_optional(module_name: str) -> Any:
     """Import an optional third-party module dynamically so type checkers don't require it."""
     return importlib.import_module(module_name)
+
+
+def _make_turbo_serializer(pretty: bool) -> tuple[Callable[[Any], str] | None, str | None]:
+    """Detect the installed turbohtml serialization API (handles version differences cleanly)."""
+    try:
+        turbo = _import_optional("turbohtml")
+    except ImportError as exc:
+        return None, f"not installed ({exc.name})"
+
+    sample = turbo.parse("<p><span>ok</span></p>")
+    indent = 2 if pretty else None
+
+    if pretty:
+        # API variant 1: node.serialize(indent=2)
+        if hasattr(sample, "serialize"):
+            try:
+                _ = sample.serialize(indent=indent)
+                return (lambda doc: doc.serialize(indent=2)), None
+            except TypeError:
+                pass
+            # API variant 2: node.serialize(Html(indent=2))
+            if hasattr(turbo, "Html"):
+                try:
+                    cfg = turbo.Html(indent=2)
+                    _ = sample.serialize(cfg)
+                    return (lambda doc, c=cfg: doc.serialize(c)), None
+                except TypeError:
+                    pass
+        return None, "pretty serialization not supported by installed turbohtml version"
+
+    if hasattr(sample, "html"):
+        return (lambda doc: doc.html), None
+    if hasattr(sample, "serialize"):
+        try:
+            _ = sample.serialize()
+            return (lambda doc: doc.serialize()), None
+        except TypeError:
+            pass
+    return None, "compact serialization not supported by installed turbohtml version"
+
+
+# ---------------------------------------------------------------------------
+# Parse suite
+# ---------------------------------------------------------------------------
 
 
 def _bench_parse(name: str, docs: list[tuple[str, str]], warmup: int, iterations: int) -> dict[str, Any]:
@@ -243,7 +519,7 @@ def _bench_parse(name: str, docs: list[tuple[str, str]], warmup: int, iterations
                 return n
 
         elif name == "selectolax":
-            selectolax_html = _import_optional("selectolax.parser").HTMLParser
+            selectolax_html = _import_optional("selectolax.lexbor").LexborHTMLParser
 
             def run() -> int:
                 n = 0
@@ -262,7 +538,18 @@ def _bench_parse(name: str, docs: list[tuple[str, str]], warmup: int, iterations
                     n += 1 if tree is not None else 0
                 return n
 
-        elif name == "bs4":
+        elif name == "bs4_lxml":
+            beautiful_soup = _import_optional("bs4").BeautifulSoup
+            _import_optional("lxml")
+
+            def run() -> int:
+                n = 0
+                for html in html_strs:
+                    soup = beautiful_soup(html, "lxml")
+                    n += 1 if soup.name else 0
+                return n
+
+        elif name == "bs4_html_parser":
             beautiful_soup = _import_optional("bs4").BeautifulSoup
 
             def run() -> int:
@@ -309,7 +596,7 @@ def _bench_parse(name: str, docs: list[tuple[str, str]], warmup: int, iterations
                 n = 0
                 for html in html_strs:
                     doc = turbo_parse(html)
-                    n += 1 if doc.root is not None else 0
+                    n += 1 if doc is not None else 0
                 return n
 
         elif name == "parsel":
@@ -393,7 +680,7 @@ def _bench_serialize(
         elif name == "selectolax":
             if pretty:
                 return {"error": "pretty serialization not supported"}
-            selectolax_html = _import_optional("selectolax.parser").HTMLParser
+            selectolax_html = _import_optional("selectolax.lexbor").LexborHTMLParser
 
             parsed = [selectolax_html(h) for h in html_strs]
 
@@ -408,10 +695,24 @@ def _bench_serialize(
             def run() -> int:
                 return sum(len(lxml_html.tostring(t, encoding="unicode", pretty_print=pretty)) for t in parsed)
 
-        elif name == "bs4":
-            beautiful_soup = _import_optional("bs4").BeautifulSoup
+        elif name == "turbohtml":
+            serializer_fn, err = _make_turbo_serializer(pretty)
+            if serializer_fn is None:
+                return {"error": err or "not supported"}
+            turbo_serialize = serializer_fn
+            turbo_parse = _import_optional("turbohtml").parse
+            parsed = [turbo_parse(h) for h in html_strs]
 
-            parsed = [beautiful_soup(h, "html.parser") for h in html_strs]
+            def run() -> int:
+                return sum(len(turbo_serialize(doc)) for doc in parsed)
+
+        elif name in {"bs4_lxml", "bs4_html_parser"}:
+            beautiful_soup = _import_optional("bs4").BeautifulSoup
+            backend = "lxml" if name == "bs4_lxml" else "html.parser"
+            if backend == "lxml":
+                _import_optional("lxml")
+
+            parsed = [beautiful_soup(h, backend) for h in html_strs]
             if pretty:
 
                 def run() -> int:
@@ -614,7 +915,7 @@ def _bench_select(name: str, docs: list[tuple[str, str]], warmup: int, iteration
                 return count
 
         elif name == "selectolax":
-            selectolax_html = _import_optional("selectolax.parser").HTMLParser
+            selectolax_html = _import_optional("selectolax.lexbor").LexborHTMLParser
 
             parsed = [selectolax_html(h) for h in html_strs]
 
@@ -638,10 +939,26 @@ def _bench_select(name: str, docs: list[tuple[str, str]], warmup: int, iteration
                         count += len(tree.cssselect(sel))
                 return count
 
-        elif name == "bs4":
-            beautiful_soup = _import_optional("bs4").BeautifulSoup
+        elif name == "turbohtml":
+            turbo_parse = _import_optional("turbohtml").parse
+            parsed = [turbo_parse(h) for h in html_strs]
+            if not parsed or not hasattr(parsed[0], "select"):
+                return {"error": "select() not supported by installed turbohtml version"}
 
-            parsed = [beautiful_soup(h, "html.parser") for h in html_strs]
+            def run() -> int:
+                count = 0
+                for doc in parsed:
+                    for sel in SELECTORS:
+                        count += len(doc.select(sel))
+                return count
+
+        elif name in {"bs4_lxml", "bs4_html_parser"}:
+            beautiful_soup = _import_optional("bs4").BeautifulSoup
+            backend = "lxml" if name == "bs4_lxml" else "html.parser"
+            if backend == "lxml":
+                _import_optional("lxml")
+
+            parsed = [beautiful_soup(h, backend) for h in html_strs]
 
             def run() -> int:
                 count = 0
@@ -679,11 +996,11 @@ def _bench_select(name: str, docs: list[tuple[str, str]], warmup: int, iteration
     except ImportError as exc:
         return {"error": f"not installed ({exc.name})"}
 
-    return _run_timed(run, warmup, iterations, 0, len(docs))
+    return _run_timed(run, warmup, iterations, 0, len(docs), record_matches=True)
 
 
 # ---------------------------------------------------------------------------
-# Output & CLI
+# Output: console tables + human-readable Zensical Markdown
 # ---------------------------------------------------------------------------
 
 
@@ -694,30 +1011,35 @@ def _suite_parsers(suite: str, requested: list[str] | None) -> list[str]:
             "markupever_bytes",
             "markupever_exact",
             "selectolax",
+            "turbohtml",
             "lxml",
-            "bs4",
+            "parsel",
+            "bs4_lxml",
+            "bs4_html_parser",
             "justhtml",
             "html5lib",
             "gumbo",
-            "turbohtml",
-            "parsel",
             "html.parser",
         ),
         "serialize_compact": (
             "markupever",
             "markupever_bytes",
             "selectolax",
+            "turbohtml",
             "lxml",
-            "bs4",
+            "parsel",
+            "bs4_lxml",
+            "bs4_html_parser",
             "justhtml",
             "html5lib",
-            "parsel",
         ),
         "serialize_pretty": (
             "markupever",
             "markupever_bytes",
+            "turbohtml",
             "lxml",
-            "bs4",
+            "bs4_lxml",
+            "bs4_html_parser",
             "justhtml",
         ),
         "build": (
@@ -729,10 +1051,12 @@ def _suite_parsers(suite: str, requested: list[str] | None) -> list[str]:
         "select": (
             "markupever",
             "selectolax",
+            "turbohtml",
             "lxml",
-            "bs4",
-            "justhtml",
             "parsel",
+            "bs4_lxml",
+            "bs4_html_parser",
+            "justhtml",
         ),
     }
     candidates = defaults[suite]
@@ -742,40 +1066,321 @@ def _suite_parsers(suite: str, requested: list[str] | None) -> list[str]:
     return [p for p in candidates if p in wanted]
 
 
+def _ratio_text(time_s: float, baseline_s: float) -> str:
+    if baseline_s <= 0 or time_s <= 0:
+        return ""
+    ratio = time_s / baseline_s
+    if abs(ratio - 1.0) < 0.01:
+        return "~same"
+    if ratio > 1.0:
+        return f"{ratio:.2f}x slower"
+    return f"{1.0 / ratio:.2f}x faster"
+
+
+def _sorted_ok_entries(results: dict[str, dict[str, Any]]) -> list[tuple[str, dict[str, Any]]]:
+    ok = [(name, res) for name, res in results.items() if "error" not in res and res.get("iterations", 0) > 0]
+    ok.sort(key=lambda item: item[1].get("median_time", item[1].get("mean_time", 0.0)))
+    return ok
+
+
 def print_suite_results(suite: str, results: dict[str, dict[str, Any]]) -> None:
-    print(f"\n=== {suite.upper()} ===")
-    show_throughput = suite in {"parse", "serialize_compact", "serialize_pretty"}
-    header = f"{'Target':<20} {'Mean (ms)':>10} {'Min (ms)':>10} {'Max (ms)':>10}"
+    title, _, show_throughput = SUITE_META.get(suite, (suite.upper(), "", False))
+    print(f"\n=== {title.upper()} ===")
+    header = f"{'Library':<28} {'Median (ms)':>11} {'p95 (ms)':>10}"
     if show_throughput:
-        header += f" {'MB/s':>10}"
-    header += "  vs markupever"
+        header += f" {'MB/s':>8}"
+    if suite == "select":
+        header += f" {'Matches':>8}"
+    header += "  vs MarkupEver"
     print(header)
     print("-" * len(header))
 
-    baseline = results.get("markupever", {}).get("mean_time", 0.0)
-    for name, res in results.items():
-        if "error" in res:
-            print(f"{name:<20} SKIPPED ({res['error']})")
-            continue
-        mean_ms = res["mean_time"] * 1000
-        min_ms = res["min_time"] * 1000
-        max_ms = res["max_time"] * 1000
-        line = f"{name:<20} {mean_ms:>10.3f} {min_ms:>10.3f} {max_ms:>10.3f}"
+    baseline = results.get("markupever", {}).get("median_time", 0.0)
+    for name, res in _sorted_ok_entries(results):
+        label = DISPLAY_NAMES.get(name, name)
+        med_ms = res["median_time"] * 1000
+        p95_ms = res["p95_time"] * 1000
+        line = f"{label:<28} {med_ms:>11.3f} {p95_ms:>10.3f}"
         if show_throughput:
-            line += f" {res['mb_per_sec']:>10.1f}"
-        if name != "markupever" and baseline > 0 and res["mean_time"] > 0:
-            ratio = res["mean_time"] / baseline
-            if ratio >= 1:
-                line += f"  {ratio:.2f}x slower"
-            else:
-                line += f"  {1 / ratio:.2f}x faster"
+            line += f" {res['mb_per_sec']:>8.1f}"
+        if suite == "select":
+            line += f" {res.get('matches', 0):>8d}"
+        if name == "markupever":
+            line += "  baseline"
+        else:
+            line += f"  {_ratio_text(res['median_time'], baseline)}"
         if res["errors"]:
             line += f"  [errors={res['errors']}]"
         print(line)
 
+    for name, res in results.items():
+        if "error" in res:
+            label = DISPLAY_NAMES.get(name, name)
+            print(f"{label:<28} SKIPPED ({res['error']})")
+
+
+def _render_bar_chart(suite: str, results: dict[str, dict[str, Any]]) -> list[str]:
+    _, _, is_throughput = SUITE_META[suite]
+    entries = [(n, r) for n, r in _sorted_ok_entries(results) if n not in SECONDARY_VARIANTS]
+    if not entries:
+        return ["_No results recorded._"]
+
+    if is_throughput:
+        max_val = max(r["mb_per_sec"] for _, r in entries) or 1.0
+        caption = "Longer bar = faster (higher throughput, median of timed runs)."
+    else:
+        fastest = entries[0][1]["median_time"] or 1.0
+        caption = "Longer bar = faster (scaled relative to fastest median time)."
+
+    lines = [f"*{caption}*", "", '<div class="bench-chart">']
+    for name, res in entries:
+        label = html_lib.escape(DISPLAY_NAMES.get(name, name))
+        row_cls = "bench-row bench-row--highlight" if name == "markupever" else "bench-row"
+        if is_throughput:
+            pct = max(1.0, (res["mb_per_sec"] / max_val) * 100.0)
+            metric = f"{res['mb_per_sec']:.1f} MB/s"
+        else:
+            pct = max(1.0, (fastest / res["median_time"]) * 100.0) if res["median_time"] > 0 else 0.0
+            metric = f"{res['median_time'] * 1000:.2f} ms"
+        lines.append(
+            f'  <div class="{row_cls}">'
+            f'<span class="bench-label">{label}</span>'
+            f'<span class="bench-track"><span class="bench-fill" style="width: {pct:.1f}%"></span></span>'
+            f'<span class="bench-value">{metric}</span>'
+            f"</div>"
+        )
+    lines.append("</div>")
+    return lines
+
+
+def _render_details_table(suite: str, results: dict[str, dict[str, Any]]) -> list[str]:
+    _, _, show_throughput = SUITE_META[suite]
+    entries = _sorted_ok_entries(results)
+    baseline = results.get("markupever", {}).get("median_time", 0.0)
+
+    cols = ["Library", "Median (ms)", "Mean (ms)", "p95 (ms)", "Min–Max (ms)"]
+    align = ["---", "---:", "---:", "---:", "---:"]
+    if show_throughput:
+        cols.append("MB/s")
+        align.append("---:")
+    if suite == "select":
+        cols.append("Matches")
+        align.append("---:")
+    cols.append("vs MarkupEver")
+    align.append("---")
+
+    lines = [
+        '??? info "Detailed numbers"',
+        "",
+        "    | " + " | ".join(cols) + " |",
+        "    | " + " | ".join(align) + " |",
+    ]
+
+    for name, res in entries:
+        label = DISPLAY_NAMES.get(name, name)
+        if name == "markupever":
+            label = f"**{label}**"
+            vs = "**baseline**"
+        else:
+            vs = _ratio_text(res["median_time"], baseline)
+        row = [
+            label,
+            f"{res['median_time'] * 1000:.3f}",
+            f"{res['mean_time'] * 1000:.3f}",
+            f"{res['p95_time'] * 1000:.3f}",
+            f"{res['min_time'] * 1000:.3f}–{res['max_time'] * 1000:.3f}",
+        ]
+        if show_throughput:
+            row.append(f"{res['mb_per_sec']:.1f}")
+        if suite == "select":
+            row.append(f"{res.get('matches', 0):,}")
+        row.append(vs)
+        lines.append("    | " + " | ".join(row) + " |")
+
+    skipped = [(DISPLAY_NAMES.get(n, n), r["error"]) for n, r in results.items() if "error" in r]
+    if skipped:
+        lines.append("")
+        lines.append("    _Skipped:_ " + "; ".join(f"{name} ({reason})" for name, reason in skipped) + ".")
+
+    return lines
+
+
+def _render_tldr(suites: dict[str, dict[str, dict[str, Any]]]) -> list[str]:
+    bullets: list[str] = []
+
+    for suite_id, label in (
+        ("parse", "Parsing"),
+        ("serialize_compact", "Compact serialization"),
+        ("serialize_pretty", "Pretty serialization"),
+        ("select", "CSS selectors"),
+        ("build", "DOM building"),
+    ):
+        results = suites.get(suite_id)
+        if not results:
+            continue
+        entries = [(n, r) for n, r in _sorted_ok_entries(results) if n not in SECONDARY_VARIANTS]
+        me = results.get("markupever")
+        if not entries or not me or "error" in me:
+            continue
+        rank = next((i + 1 for i, (n, _) in enumerate(entries) if n == "markupever"), None)
+        if rank is None:
+            continue
+        if SUITE_META[suite_id][2]:
+            metric = f"{me['mb_per_sec']:.1f} MB/s"
+        else:
+            metric = f"{me['median_time'] * 1000:.2f} ms"
+        if rank == 1:
+            bullets.append(f"- **{label}:** MarkupEver finishes **#1** ({metric}).")
+        else:
+            leader_name, leader_res = entries[0]
+            leader_label = DISPLAY_NAMES.get(leader_name, leader_name)
+            ratio = me["median_time"] / leader_res["median_time"] if leader_res["median_time"] > 0 else 1.0
+            bullets.append(
+                f"- **{label}:** MarkupEver ranks **#{rank} of {len(entries)}** ({metric}); {leader_label} leads ({ratio:.2f}× faster)."
+            )
+
+    return bullets
+
+
+def render_markdown(payload: dict[str, Any]) -> str:
+    metadata = payload.get("metadata", {})
+    suites = payload.get("results", payload)
+    corpus = metadata.get("corpus", {})
+    versions = metadata.get("versions", {})
+
+    lines: list[str] = [
+        "---",
+        "title: Benchmarks",
+        "description: Real-world performance benchmarks and library comparison for MarkupEver.",
+        "---",
+        "",
+        "# Benchmarks",
+        "",
+        "How fast is **MarkupEver** compared to other Python HTML libraries? Below are visual comparisons across five common workloads: **parsing**, **compact serialization**, **pretty serialization**, **CSS selector queries**, and **DOM building**.",
+        "",
+        "## At a Glance",
+        "",
+    ]
+
+    lines.extend(_render_tldr(suites))
+    lines.extend(["", "---", ""])
+
+    for suite_id in ("parse", "serialize_compact", "serialize_pretty", "select", "build"):
+        if suite_id not in suites:
+            continue
+        title, desc, _ = SUITE_META[suite_id]
+        lines.extend([f"## {title}", "", desc, ""])
+        lines.extend(_render_bar_chart(suite_id, suites[suite_id]))
+        lines.append("")
+        lines.extend(_render_details_table(suite_id, suites[suite_id]))
+        lines.extend(["", "---", ""])
+
+    lines.extend(
+        [
+            "## Which Library Should I Pick?",
+            "",
+            "| If you need… | Good choice |",
+            "| --- | --- |",
+            "| Fast, **spec-compliant HTML5 + XML**, CSS selectors, DOM mutation, streaming, and **free-threaded Python** | **MarkupEver** |",
+            "| Maximum raw **HTML parsing speed** or built-in Markdown extraction (no XML) | **Selectolax (Lexbor)** or **turbohtml** |",
+            "| **XPath**, **XSLT**, DTD/XML Schema validation, or Scrapy-style pipelines | **lxml** or **Parsel** |",
+            "| Zero-dependency **pure-Python HTML5** (e.g. Pyodide) or built-in sanitization | **JustHTML** |",
+            "| Familiar, forgiving API for quick scripts (pair with `lxml` for speed) | **BeautifulSoup (lxml)** |",
+            "| Zero third-party dependencies for simple event scanning or small XML trees | **`html.parser`** / **`ElementTree`** |",
+            "",
+            "### Feature Comparison",
+            "",
+            "| Library | Engine | HTML5 Spec | XML | CSS Selectors | XPath | Streaming | Free-Threading |",
+            "| --- | --- | :---: | :---: | :---: | :---: | :---: | :---: |",
+            "| **MarkupEver** | Rust (`html5ever` / `xml5ever` / `selectors`) | Yes | Yes | Yes | No | Yes | Yes |",
+            "| **Selectolax (Lexbor)** | C (Lexbor) | Yes | No | Yes | No | No | Yes |",
+            "| **turbohtml** | C | Yes (WHATWG) | No | Yes | No | Tokenizer | Yes |",
+            "| **lxml** | C (`libxml2`) | Partial | Yes | Via `cssselect` | Yes | `iterparse` | No |",
+            "| **Parsel** | Python + `lxml` | Partial | Via `lxml` | Via `cssselect` | Yes | No | No |",
+            "| **JustHTML** | Pure Python | Yes | No | Yes | No | No | Yes |",
+            "| **BeautifulSoup** | Python (pluggable backend) | Backend | Via `lxml` | `soupsieve` | No | No | Backend |",
+            "| **html5lib** | Pure Python | Yes | No | No | No | No | Yes |",
+            "| **`html.parser`** | Python stdlib | Partial | No | No | No | Event-based | Yes |",
+            "| **`ElementTree`** | C / Python stdlib | No | Yes | Minimal | Limited | `iterparse` | Yes |",
+            "",
+            "---",
+            "",
+            "## Methodology & Environment",
+            "",
+        ]
+    )
+
+    if corpus:
+        total_kib = corpus.get("total_bytes", 0) / 1024
+        lines.append(
+            f"- **Corpus:** {corpus.get('doc_count', '?')} HTML documents ({total_kib:.1f} KiB UTF-8) from `{corpus.get('source', 'unknown')}`."
+        )
+    if metadata:
+        lines.append(
+            f"- **Timing:** {metadata.get('warmup', '?')} warmup runs, {metadata.get('iterations', '?')} timed runs per target (median reported)."
+        )
+        build_shape = metadata.get("build_shape", {})
+        if build_shape:
+            lines.append(
+                f"- **Build tree:** {build_shape.get('sections')} sections × {build_shape.get('items_per_section')} list items."
+            )
+        lines.append(
+            f"- **Runtime:** {metadata.get('python_impl', 'Python')} {metadata.get('python', '')} on `{metadata.get('platform', '')}` (`{metadata.get('cpu', 'unknown')}`)."
+        )
+
+    if versions:
+        lines.extend(["", '??? info "Installed library versions"', ""])
+        for pkg, ver in sorted(versions.items()):
+            lines.append(f"    - `{pkg}` `{ver}`")
+
+    selectors = metadata.get("selectors", list(SELECTORS))
+    if selectors:
+        lines.extend(["", '??? info "CSS selectors tested"', "", "    ```text"])
+        lines.extend(f"    {s}" for s in selectors)
+        lines.append("    ```")
+
+    lines.extend(
+        [
+            "",
+            "## Reproducing Locally",
+            "",
+            "```console",
+            "make build-prod",
+            "uv run --no-sync python benchmarks/performance.py --fetch-corpus",
+            "uv run --no-sync \\",
+            "    --with selectolax \\",
+            "    --with lxml \\",
+            "    --with cssselect \\",
+            "    --with beautifulsoup4 \\",
+            "    --with justhtml \\",
+            "    --with html5lib \\",
+            "    --with turbohtml \\",
+            "    --with parsel \\",
+            "    python benchmarks/performance.py --json benchmarks/results.json",
+            "```",
+            "",
+            "To regenerate this page from a saved JSON run:",
+            "",
+            "```console",
+            "uv run --no-sync python benchmarks/performance.py \\",
+            "    --markdown-from benchmarks/results.json \\",
+            "    --markdown-out docs/benchmarks.md",
+            "```",
+            "",
+        ]
+    )
+
+    return "\n".join(lines)
+
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Benchmark MarkupEver against optional Python HTML parsers.")
+    parser.add_argument(
+        "--fetch-corpus", action="store_true", help="Download real-world HTML pages into benchmarks/corpus/ and exit."
+    )
+    parser.add_argument(
+        "--force", action="store_true", help="Re-download existing files when used with --fetch-corpus."
+    )
     parser.add_argument(
         "--suite",
         nargs="+",
@@ -784,10 +1389,15 @@ def main() -> None:
         help="Benchmark suite(s) to run (default: all).",
     )
     parser.add_argument(
+        "--synthetic",
+        action="store_true",
+        help="Use the synthetic HTML generator instead of the real-world corpus.",
+    )
+    parser.add_argument(
         "--size",
         choices=list(SIZE_PRESETS),
         default="medium",
-        help="Synthetic corpus preset when --html-dir/--files are not given (default: medium).",
+        help="Synthetic corpus preset when --synthetic is set (and build tree size, default: medium).",
     )
     parser.add_argument("--html-dir", type=pathlib.Path, help="Directory of local .html/.htm files to benchmark.")
     parser.add_argument("--files", nargs="+", type=pathlib.Path, help="Explicit HTML file paths to benchmark.")
@@ -797,22 +1407,48 @@ def main() -> None:
         choices=ALL_PARSERS,
         help="Filter which parser/target names to run.",
     )
-    parser.add_argument("--warmup", type=int, default=2, help="Warmup iterations per target (default: 2).")
-    parser.add_argument("--iterations", type=int, default=10, help="Timed iterations per target (default: 10).")
-    parser.add_argument("--json", type=pathlib.Path, help="Optional path to write raw benchmark results as JSON.")
+    parser.add_argument("--warmup", type=int, default=5, help="Warmup iterations per target (default: 5).")
+    parser.add_argument("--iterations", type=int, default=50, help="Timed iterations per target (default: 50).")
+    parser.add_argument(
+        "--json", type=pathlib.Path, help="Optional path to write raw benchmark results + metadata as JSON."
+    )
+    parser.add_argument(
+        "--markdown-from",
+        type=pathlib.Path,
+        help="Render human-readable Markdown from an existing JSON results file and exit.",
+    )
+    parser.add_argument(
+        "--markdown-out",
+        type=pathlib.Path,
+        help="Optional file path to write rendered Markdown (otherwise prints to stdout).",
+    )
     args = parser.parse_args()
+
+    if args.markdown_from:
+        payload = json.loads(args.markdown_from.read_text(encoding="utf-8"))
+        md = render_markdown(payload)
+        if args.markdown_out:
+            args.markdown_out.write_text(md, encoding="utf-8")
+            print(f"Wrote Markdown report to {args.markdown_out}")
+        else:
+            print(md)
+        return
+
+    if args.fetch_corpus:
+        fetch_corpus(CORPUS_DIR, force=args.force)
+        return
 
     if args.warmup < 0 or args.iterations <= 0:
         parser.error("--warmup must be >= 0 and --iterations must be > 0")
 
     suites = list(ALL_SUITES) if "all" in args.suite else args.suite
-    docs = load_corpus(args)
-    total_bytes = sum(len(h.encode("utf-8")) for _, h in docs)
+    docs, corpus_info = load_corpus(args)
     _, build_sections, build_items = SIZE_PRESETS[args.size]
+    metadata = _collect_metadata(args, corpus_info, build_sections, build_items)
 
     print(
-        f"Corpus: {len(docs)} HTML document(s), {total_bytes / 1024:.1f} KiB UTF-8 "
-        f"| warmup={args.warmup}, iterations={args.iterations}"
+        f"Corpus: {corpus_info['doc_count']} HTML document(s), {corpus_info['total_bytes'] / 1024:.1f} KiB UTF-8 "
+        f"({corpus_info['source']}) | warmup={args.warmup}, iterations={args.iterations}"
     )
 
     all_results: dict[str, dict[str, dict[str, Any]]] = {}
@@ -821,16 +1457,12 @@ def main() -> None:
         for target in _suite_parsers(suite, args.parsers):
             if suite == "parse":
                 res = _bench_parse(target, docs, args.warmup, args.iterations)
-
             elif suite == "serialize_compact":
                 res = _bench_serialize(target, docs, False, args.warmup, args.iterations)
-
             elif suite == "serialize_pretty":
                 res = _bench_serialize(target, docs, True, args.warmup, args.iterations)
-
             elif suite == "build":
                 res = _bench_build(target, build_sections, build_items, args.warmup, args.iterations)
-
             else:
                 res = _bench_select(target, docs, args.warmup, args.iterations)
 
@@ -839,9 +1471,14 @@ def main() -> None:
         all_results[suite] = suite_results
         print_suite_results(suite, suite_results)
 
+    payload = {"metadata": metadata, "results": all_results}
     if args.json:
-        args.json.write_text(json.dumps(all_results, indent=2), encoding="utf-8")
+        args.json.write_text(json.dumps(payload, indent=2), encoding="utf-8")
         print(f"\nSaved JSON results to {args.json}")
+
+    if args.markdown_out:
+        args.markdown_out.write_text(render_markdown(payload), encoding="utf-8")
+        print(f"Wrote Markdown report to {args.markdown_out}")
 
 
 if __name__ == "__main__":

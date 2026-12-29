@@ -94,8 +94,6 @@ assert QualName("id") == "id"
 assert hash(QualName("id")) == hash("id")
 ```
 
-Note that `copy_with(ns=...)` uses `"mathml"` (not `"math"`) for MathML.
-
 ## `ElementAttrs`
 
 `element.attrs` returns a live, dict-like view over an element's attributes. Attributes are deduplicated by expanded name (`ns` + `local`); the `prefix` is ignored for lookups, updates, and removals.

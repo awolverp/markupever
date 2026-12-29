@@ -1,158 +1,249 @@
 ---
 title: Benchmarks
-description: Performance benchmarks and library comparison for MarkupEver.
+description: Real-world performance benchmarks and library comparison for MarkupEver.
 ---
 
 # Benchmarks
 
-This page compares **MarkupEver** against popular Python HTML/XML libraries across five workloads: **parsing**, **compact serialization**, **pretty serialization**, **DOM building**, and **CSS selector querying**.
+How fast is **MarkupEver** compared to other Python HTML libraries? Below are visual comparisons across five common workloads: **parsing**, **compact serialization**, **pretty serialization**, **CSS selector queries**, and **DOM building**.
 
-All results were collected with [`benchmarks/performance.py`](https://github.com/awolverp/markupever/blob/master/benchmarks/performance.py) using a release build of MarkupEver.
+## At a Glance
 
-## Key Takeaways
+- **Parsing:** MarkupEver ranks **#3 of 10** (66.0 MB/s); turbohtml leads (3.71× faster).
+- **Compact serialization:** MarkupEver finishes **#1** (521.1 MB/s).
+- **Pretty serialization:** MarkupEver finishes **#1** (342.7 MB/s).
+- **CSS selectors:** MarkupEver ranks **#3 of 8** (21.31 ms); turbohtml leads (4.10× faster).
+- **DOM building:** MarkupEver ranks **#2 of 4** (0.23 ms); ElementTree (stdlib) leads (1.90× faster).
 
-- **Fastest serialization:** `markupever_bytes` reaches **287.9 MB/s** compact.
-- **Fastest CSS querying:** Running 7 selectors across 20 documents takes **2.506 ms**; **3.16×** faster than `parsel`, **4.96×** faster than `lxml`, **23.4×** faster than `bs4`, and **50.4×** faster than `justhtml`.
-- **Fastest HTML DOM building:** Constructing a tree from scratch takes **0.262 ms**. Only `xml.etree.ElementTree` is faster (**0.126 ms**), as it builds a minimal XML tree without HTML5 semantics.
-- **Fast, spec-compliant HTML5 parsing:** MarkupEver parses at **31.6 MB/s**, the fastest after `parsel`.
+---
 
-## Methodology
+## Parsing
 
-The benchmark uses the `medium` synthetic corpus so anyone can reproduce it without downloading external datasets:
+Parses every HTML document in the corpus into a DOM tree.
 
-- **Corpus (`parse`, `serialize_*`, `select`):** 20 deterministic HTML5 documents totaling **249.0 KiB** UTF-8 (each with 12 `<section>` blocks containing headings, links, lists, comments, cards, and tables).
-- **Build tree (`build`):** 1 document with 12 sections × 8 list items per section.
-- **`bs4` backend:** BeautifulSoup was benchmarked with the stdlib `html.parser` backend.
+*Longer bar = faster (higher throughput, median of timed runs).*
 
-??? note "CSS selectors used in the `select` suite"
+<div class="bench-chart">
+  <div class="bench-row"><span class="bench-label">turbohtml</span><span class="bench-track"><span class="bench-fill" style="width: 100.0%"></span></span><span class="bench-value">244.9 MB/s</span></div>
+  <div class="bench-row"><span class="bench-label">Selectolax (Lexbor)</span><span class="bench-track"><span class="bench-fill" style="width: 86.5%"></span></span><span class="bench-value">211.8 MB/s</span></div>
+  <div class="bench-row bench-row--highlight"><span class="bench-label">MarkupEver</span><span class="bench-track"><span class="bench-fill" style="width: 26.9%"></span></span><span class="bench-value">66.0 MB/s</span></div>
+  <div class="bench-row"><span class="bench-label">Parsel</span><span class="bench-track"><span class="bench-fill" style="width: 26.7%"></span></span><span class="bench-value">65.4 MB/s</span></div>
+  <div class="bench-row"><span class="bench-label">lxml</span><span class="bench-track"><span class="bench-fill" style="width: 26.1%"></span></span><span class="bench-value">63.9 MB/s</span></div>
+  <div class="bench-row"><span class="bench-label">html.parser (stdlib)</span><span class="bench-track"><span class="bench-fill" style="width: 5.5%"></span></span><span class="bench-value">13.4 MB/s</span></div>
+  <div class="bench-row"><span class="bench-label">JustHTML</span><span class="bench-track"><span class="bench-fill" style="width: 4.7%"></span></span><span class="bench-value">11.6 MB/s</span></div>
+  <div class="bench-row"><span class="bench-label">BeautifulSoup (lxml)</span><span class="bench-track"><span class="bench-fill" style="width: 2.3%"></span></span><span class="bench-value">5.7 MB/s</span></div>
+  <div class="bench-row"><span class="bench-label">BeautifulSoup (html.parser)</span><span class="bench-track"><span class="bench-fill" style="width: 1.5%"></span></span><span class="bench-value">3.8 MB/s</span></div>
+  <div class="bench-row"><span class="bench-label">html5lib</span><span class="bench-track"><span class="bench-fill" style="width: 1.4%"></span></span><span class="bench-value">3.3 MB/s</span></div>
+</div>
+
+??? info "Detailed numbers"
+
+    | Library | Median (ms) | Mean (ms) | p95 (ms) | Min–Max (ms) | MB/s | vs MarkupEver |
+    | --- | ---: | ---: | ---: | ---: | ---: | --- |
+    | turbohtml | 22.631 | 22.987 | 24.457 | 22.595–25.003 | 244.9 | 3.71x faster |
+    | Selectolax (Lexbor) | 26.172 | 26.236 | 26.453 | 26.121–26.468 | 211.8 | 3.21x faster |
+    | **MarkupEver** | 84.027 | 84.792 | 88.595 | 83.568–91.794 | 66.0 | **baseline** |
+    | MarkupEver (bytes) | 84.483 | 85.136 | 87.609 | 83.727–87.871 | 65.6 | ~same |
+    | Parsel | 84.797 | 84.915 | 85.770 | 84.423–85.923 | 65.4 | ~same |
+    | lxml | 86.771 | 86.733 | 87.083 | 86.293–87.253 | 63.9 | 1.03x slower |
+    | MarkupEver (exact_errors) | 202.573 | 202.648 | 203.399 | 201.988–203.548 | 27.4 | 2.41x slower |
+    | html.parser (stdlib) | 414.180 | 415.078 | 418.816 | 413.541–419.906 | 13.4 | 4.93x slower |
+    | JustHTML | 476.997 | 477.209 | 479.579 | 475.449–479.689 | 11.6 | 5.68x slower |
+    | BeautifulSoup (lxml) | 970.174 | 970.603 | 974.001 | 968.638–975.323 | 5.7 | 11.55x slower |
+    | BeautifulSoup (html.parser) | 1460.676 | 1461.997 | 1469.839 | 1457.652–1473.114 | 3.8 | 17.38x slower |
+    | html5lib | 1656.513 | 1657.112 | 1659.364 | 1654.342–1659.699 | 3.3 | 19.71x slower |
+
+    _Skipped:_ html5-parser (Gumbo) (unavailable (html5-parser and lxml are using different versions of libxml2. This happens commonly when using pip installed versions of lxml. Use pip install --no-binary lxml lxml instead. libxml2 versions: html5-parser: (2, 15, 4) != lxml: (2, 14, 6))).
+
+---
+
+## Serialization (Compact)
+
+Writes pre-parsed DOMs back to HTML with no indentation.
+
+*Longer bar = faster (higher throughput, median of timed runs).*
+
+<div class="bench-chart">
+  <div class="bench-row bench-row--highlight"><span class="bench-label">MarkupEver</span><span class="bench-track"><span class="bench-fill" style="width: 100.0%"></span></span><span class="bench-value">521.1 MB/s</span></div>
+  <div class="bench-row"><span class="bench-label">turbohtml</span><span class="bench-track"><span class="bench-fill" style="width: 68.3%"></span></span><span class="bench-value">355.7 MB/s</span></div>
+  <div class="bench-row"><span class="bench-label">Selectolax (Lexbor)</span><span class="bench-track"><span class="bench-fill" style="width: 61.5%"></span></span><span class="bench-value">320.4 MB/s</span></div>
+  <div class="bench-row"><span class="bench-label">Parsel</span><span class="bench-track"><span class="bench-fill" style="width: 32.2%"></span></span><span class="bench-value">167.7 MB/s</span></div>
+  <div class="bench-row"><span class="bench-label">lxml</span><span class="bench-track"><span class="bench-fill" style="width: 29.0%"></span></span><span class="bench-value">151.3 MB/s</span></div>
+  <div class="bench-row"><span class="bench-label">JustHTML</span><span class="bench-track"><span class="bench-fill" style="width: 7.6%"></span></span><span class="bench-value">39.5 MB/s</span></div>
+  <div class="bench-row"><span class="bench-label">BeautifulSoup (lxml)</span><span class="bench-track"><span class="bench-fill" style="width: 1.9%"></span></span><span class="bench-value">10.0 MB/s</span></div>
+  <div class="bench-row"><span class="bench-label">BeautifulSoup (html.parser)</span><span class="bench-track"><span class="bench-fill" style="width: 1.9%"></span></span><span class="bench-value">10.0 MB/s</span></div>
+  <div class="bench-row"><span class="bench-label">html5lib</span><span class="bench-track"><span class="bench-fill" style="width: 1.6%"></span></span><span class="bench-value">8.1 MB/s</span></div>
+</div>
+
+??? info "Detailed numbers"
+
+    | Library | Median (ms) | Mean (ms) | p95 (ms) | Min–Max (ms) | MB/s | vs MarkupEver |
+    | --- | ---: | ---: | ---: | ---: | ---: | --- |
+    | MarkupEver (bytes) | 9.277 | 9.305 | 9.464 | 9.242–9.566 | 597.6 | 1.15x faster |
+    | **MarkupEver** | 10.639 | 10.652 | 10.736 | 10.581–10.757 | 521.1 | **baseline** |
+    | turbohtml | 15.586 | 15.526 | 15.918 | 14.274–15.976 | 355.7 | 1.46x slower |
+    | Selectolax (Lexbor) | 17.302 | 17.314 | 17.395 | 17.225–17.397 | 320.4 | 1.63x slower |
+    | Parsel | 33.054 | 33.102 | 33.426 | 32.837–33.588 | 167.7 | 3.11x slower |
+    | lxml | 36.634 | 36.970 | 38.567 | 36.449–39.782 | 151.3 | 3.44x slower |
+    | JustHTML | 140.185 | 140.176 | 141.343 | 139.237–141.775 | 39.5 | 13.18x slower |
+    | BeautifulSoup (lxml) | 554.130 | 554.477 | 555.352 | 553.654–555.448 | 10.0 | 52.09x slower |
+    | BeautifulSoup (html.parser) | 554.161 | 554.204 | 556.025 | 552.087–556.991 | 10.0 | 52.09x slower |
+    | html5lib | 682.750 | 683.494 | 687.936 | 681.216–690.771 | 8.1 | 64.18x slower |
+
+---
+
+## Serialization (Pretty)
+
+Writes pre-parsed DOMs back to indented, readable HTML.
+
+*Longer bar = faster (higher throughput, median of timed runs).*
+
+<div class="bench-chart">
+  <div class="bench-row bench-row--highlight"><span class="bench-label">MarkupEver</span><span class="bench-track"><span class="bench-fill" style="width: 100.0%"></span></span><span class="bench-value">342.7 MB/s</span></div>
+  <div class="bench-row"><span class="bench-label">lxml</span><span class="bench-track"><span class="bench-fill" style="width: 40.7%"></span></span><span class="bench-value">139.6 MB/s</span></div>
+  <div class="bench-row"><span class="bench-label">JustHTML</span><span class="bench-track"><span class="bench-fill" style="width: 4.2%"></span></span><span class="bench-value">14.2 MB/s</span></div>
+  <div class="bench-row"><span class="bench-label">BeautifulSoup (lxml)</span><span class="bench-track"><span class="bench-fill" style="width: 2.6%"></span></span><span class="bench-value">8.8 MB/s</span></div>
+  <div class="bench-row"><span class="bench-label">BeautifulSoup (html.parser)</span><span class="bench-track"><span class="bench-fill" style="width: 2.6%"></span></span><span class="bench-value">8.8 MB/s</span></div>
+</div>
+
+??? info "Detailed numbers"
+
+    | Library | Median (ms) | Mean (ms) | p95 (ms) | Min–Max (ms) | MB/s | vs MarkupEver |
+    | --- | ---: | ---: | ---: | ---: | ---: | --- |
+    | MarkupEver (bytes) | 13.803 | 13.835 | 14.040 | 13.740–14.205 | 401.6 | 1.17x faster |
+    | **MarkupEver** | 16.174 | 16.189 | 16.277 | 16.094–16.279 | 342.7 | **baseline** |
+    | lxml | 39.711 | 40.317 | 43.230 | 38.283–43.825 | 139.6 | 2.46x slower |
+    | JustHTML | 389.228 | 389.526 | 391.857 | 388.197–392.817 | 14.2 | 24.06x slower |
+    | BeautifulSoup (lxml) | 629.366 | 629.625 | 631.027 | 628.880–631.525 | 8.8 | 38.91x slower |
+    | BeautifulSoup (html.parser) | 629.815 | 629.767 | 630.623 | 628.629–630.644 | 8.8 | 38.94x slower |
+
+    _Skipped:_ turbohtml (pretty serialization not supported by installed turbohtml version).
+
+---
+
+## CSS Selectors
+
+Runs 9 common CSS selectors against every pre-parsed document.
+
+*Longer bar = faster (scaled relative to fastest median time).*
+
+<div class="bench-chart">
+  <div class="bench-row"><span class="bench-label">turbohtml</span><span class="bench-track"><span class="bench-fill" style="width: 100.0%"></span></span><span class="bench-value">5.19 ms</span></div>
+  <div class="bench-row"><span class="bench-label">Selectolax (Lexbor)</span><span class="bench-track"><span class="bench-fill" style="width: 26.1%"></span></span><span class="bench-value">19.87 ms</span></div>
+  <div class="bench-row bench-row--highlight"><span class="bench-label">MarkupEver</span><span class="bench-track"><span class="bench-fill" style="width: 24.4%"></span></span><span class="bench-value">21.31 ms</span></div>
+  <div class="bench-row"><span class="bench-label">lxml</span><span class="bench-track"><span class="bench-fill" style="width: 7.6%"></span></span><span class="bench-value">68.03 ms</span></div>
+  <div class="bench-row"><span class="bench-label">Parsel</span><span class="bench-track"><span class="bench-fill" style="width: 5.7%"></span></span><span class="bench-value">91.69 ms</span></div>
+  <div class="bench-row"><span class="bench-label">BeautifulSoup (html.parser)</span><span class="bench-track"><span class="bench-fill" style="width: 1.8%"></span></span><span class="bench-value">285.63 ms</span></div>
+  <div class="bench-row"><span class="bench-label">BeautifulSoup (lxml)</span><span class="bench-track"><span class="bench-fill" style="width: 1.8%"></span></span><span class="bench-value">286.21 ms</span></div>
+  <div class="bench-row"><span class="bench-label">JustHTML</span><span class="bench-track"><span class="bench-fill" style="width: 1.0%"></span></span><span class="bench-value">1066.18 ms</span></div>
+</div>
+
+??? info "Detailed numbers"
+
+    | Library | Median (ms) | Mean (ms) | p95 (ms) | Min–Max (ms) | Matches | vs MarkupEver |
+    | --- | ---: | ---: | ---: | ---: | ---: | --- |
+    | turbohtml | 5.192 | 5.195 | 5.257 | 5.148–5.268 | 38,778 | 4.10x faster |
+    | Selectolax (Lexbor) | 19.872 | 19.885 | 20.017 | 19.749–20.019 | 38,773 | 1.07x faster |
+    | **MarkupEver** | 21.308 | 21.282 | 21.462 | 21.036–21.494 | 38,854 | **baseline** |
+    | lxml | 68.028 | 72.025 | 84.751 | 67.620–85.191 | 38,862 | 3.19x slower |
+    | Parsel | 91.691 | 92.550 | 96.644 | 91.354–100.263 | 38,862 | 4.30x slower |
+    | BeautifulSoup (html.parser) | 285.627 | 285.660 | 286.255 | 284.901–286.396 | 38,773 | 13.40x slower |
+    | BeautifulSoup (lxml) | 286.206 | 286.127 | 286.641 | 285.532–286.715 | 38,773 | 13.43x slower |
+    | JustHTML | 1066.179 | 1066.770 | 1070.277 | 1062.658–1070.588 | 38,518 | 50.04x slower |
+
+---
+
+## DOM Building
+
+Constructs a DOM tree programmatically from scratch.
+
+*Longer bar = faster (scaled relative to fastest median time).*
+
+<div class="bench-chart">
+  <div class="bench-row"><span class="bench-label">ElementTree (stdlib)</span><span class="bench-track"><span class="bench-fill" style="width: 100.0%"></span></span><span class="bench-value">0.12 ms</span></div>
+  <div class="bench-row bench-row--highlight"><span class="bench-label">MarkupEver</span><span class="bench-track"><span class="bench-fill" style="width: 52.5%"></span></span><span class="bench-value">0.23 ms</span></div>
+  <div class="bench-row"><span class="bench-label">lxml</span><span class="bench-track"><span class="bench-fill" style="width: 21.7%"></span></span><span class="bench-value">0.55 ms</span></div>
+  <div class="bench-row"><span class="bench-label">BeautifulSoup</span><span class="bench-track"><span class="bench-fill" style="width: 8.8%"></span></span><span class="bench-value">1.36 ms</span></div>
+</div>
+
+??? info "Detailed numbers"
+
+    | Library | Median (ms) | Mean (ms) | p95 (ms) | Min–Max (ms) | vs MarkupEver |
+    | --- | ---: | ---: | ---: | ---: | --- |
+    | ElementTree (stdlib) | 0.120 | 0.120 | 0.128 | 0.112–0.131 | 1.90x faster |
+    | **MarkupEver** | 0.228 | 0.233 | 0.257 | 0.216–0.265 | **baseline** |
+    | lxml | 0.551 | 0.549 | 0.566 | 0.529–0.569 | 2.42x slower |
+    | BeautifulSoup | 1.363 | 1.366 | 1.398 | 1.331–1.400 | 5.98x slower |
+
+---
+
+## Which Library Should I Pick?
+
+| If you need… | Good choice |
+| --- | --- |
+| Fast, **spec-compliant HTML5 + XML**, CSS selectors, DOM mutation, streaming, and **free-threaded Python** | **MarkupEver** |
+| Maximum raw **HTML parsing speed** or built-in Markdown extraction (no XML) | **Selectolax (Lexbor)** or **turbohtml** |
+| **XPath**, **XSLT**, DTD/XML Schema validation, or Scrapy-style pipelines | **lxml** or **Parsel** |
+| Zero-dependency **pure-Python HTML5** (e.g. Pyodide) or built-in sanitization | **JustHTML** |
+| Familiar, forgiving API for quick scripts (pair with `lxml` for speed) | **BeautifulSoup (lxml)** |
+| Zero third-party dependencies for simple event scanning or small XML trees | **`html.parser`** / **`ElementTree`** |
+
+### Feature Comparison
+
+| Library | Engine | HTML5 Spec | XML | CSS Selectors | XPath | Streaming | Free-Threading |
+| --- | --- | :---: | :---: | :---: | :---: | :---: | :---: |
+| **MarkupEver** | Rust (`html5ever` / `xml5ever` / `selectors`) | Yes | Yes | Yes | No | Yes | Yes |
+| **Selectolax (Lexbor)** | C (Lexbor) | Yes | No | Yes | No | No | Yes |
+| **turbohtml** | C | Yes (WHATWG) | No | Yes | No | Tokenizer | Yes |
+| **lxml** | C (`libxml2`) | Partial | Yes | Via `cssselect` | Yes | `iterparse` | No |
+| **Parsel** | Python + `lxml` | Partial | Via `lxml` | Via `cssselect` | Yes | No | No |
+| **JustHTML** | Pure Python | Yes | No | Yes | No | No | Yes |
+| **BeautifulSoup** | Python (pluggable backend) | Backend | Via `lxml` | `soupsieve` | No | No | Backend |
+| **html5lib** | Pure Python | Yes | No | No | No | No | Yes |
+| **`html.parser`** | Python stdlib | Partial | No | No | No | Event-based | Yes |
+| **`ElementTree`** | C / Python stdlib | No | Yes | Minimal | Limited | `iterparse` | Yes |
+
+---
+
+## Methodology & Environment
+
+- **Corpus:** 16 HTML documents (5676.4 KiB UTF-8) from `real-world corpus (benchmarks/corpus)`.
+- **Timing:** 2 warmup runs, 10 timed runs per target (median reported).
+- **Build tree:** 12 sections × 8 list items.
+- **Runtime:** CPython 3.14.10 on `Linux-7.3.8-arch1-1-x86_64-with-glibc2.44` (`11th Gen Intel(R) Core(TM) i3-1115G4 @ 3.00GHz`).
+
+??? info "Installed library versions"
+
+    - `beautifulsoup4` `4.15.0`
+    - `cssselect` `1.6.0`
+    - `html5-parser` `0.5.1`
+    - `html5lib` `1.1`
+    - `justhtml` `3.24.0`
+    - `lxml` `6.2.1`
+    - `markupever` `1.0.0`
+    - `parsel` `1.12.1`
+    - `selectolax` `1.0.2`
+    - `turbohtml` `1.18.2`
+
+??? info "CSS selectors tested"
 
     ```text
     a[href]
-    div.card > p
-    section#section-0 li.item
-    table tbody tr:nth-child(even) td
-    article h2, article p.summary
-    li:not(.disabled)
-    nav a[href^='/']
+    img[src]
+    meta[content]
+    div p
+    ul > li
+    h1, h2, h3
+    a[href^='http']
+    div[class]
+    li:not(:first-child)
     ```
 
-!!! note "About throughput and ratios"
-Tables are sorted by **Mean (ms)** ascending (fastest first). Throughput (`MB/s`) is calculated from the UTF-8 input size processed per second. Ratios compare each target against `markupever` (`str` API, default options).
-
----
-
-## Results
-
-### Parse
-
-Parses all 20 HTML5 documents into a DOM (or runs the event callbacks for `html.parser`).
-
-| Target                 |  Mean (ms) |   Min (ms) |   Max (ms) |     MB/s | vs `markupever`  |
-| ---------------------- | ---------: | ---------: | ---------: | -------: | ---------------- |
-| `turbohtml`            |      1.891 |      1.677 |      1.974 |    128.6 | 4.07× faster     |
-| `lxml`                 |      5.116 |      5.034 |      5.222 |     47.5 | 1.51× faster     |
-| `parsel`               |      6.106 |      5.974 |      6.392 |     39.8 | 1.26× faster     |
-| **`markupever`**       |  **7.699** |  **7.550** |  **7.935** | **31.6** | **baseline**     |
-| **`markupever_bytes`** |  **7.865** |  **7.486** | **10.694** | **30.9** | **1.02× slower** |
-| **`markupever_exact`** | **11.334** | **11.244** | **11.408** | **21.5** | **1.47× slower** |
-| `html.parser`          |     42.077 |     41.809 |     42.400 |      5.8 | 5.46× slower     |
-| `justhtml`             |     71.647 |     71.330 |     72.050 |      3.4 | 9.31× slower     |
-| `html5lib`             |    160.211 |    159.634 |    160.506 |      1.5 | 20.81× slower    |
-| `bs4`                  |    169.054 |    168.645 |    169.620 |      1.4 | 21.96× slower    |
-
-_`markupever_exact` enables `HtmlOptions(exact_errors=True)` for exact HTML5 parse-error reporting, adding ~1.47× overhead compared to default parsing._
-
-### Serialize (Compact)
-
-Serializes pre-parsed DOMs back to HTML without indentation.
-
-| Target                 | Mean (ms) |  Min (ms) |  Max (ms) |      MB/s | vs `markupever`  |
-| ---------------------- | --------: | --------: | --------: | --------: | ---------------- |
-| **`markupever_bytes`** | **0.845** | **0.814** | **0.878** | **287.9** | **1.01× faster** |
-| **`markupever`**       | **0.856** | **0.817** | **0.955** | **284.2** | **baseline**     |
-| `parsel`               |     2.430 |     2.384 |     2.525 |     100.1 | 2.84× slower     |
-| `lxml`                 |     2.600 |     2.541 |     2.770 |      93.5 | 3.04× slower     |
-| `justhtml`             |    13.791 |    13.670 |    13.974 |      17.6 | 16.12× slower    |
-| `bs4`                  |    60.014 |    59.810 |    60.284 |       4.1 | 70.14× slower    |
-| `html5lib`             |    80.705 |    80.178 |    81.170 |       3.0 | 94.33× slower    |
-
-### Serialize (Pretty)
-
-Serializes pre-parsed DOMs with indentation / pretty-printing enabled (`indent=2` for MarkupEver).
-
-| Target                 | Mean (ms) |  Min (ms) |  Max (ms) |      MB/s | vs `markupever`  |
-| ---------------------- | --------: | --------: | --------: | --------: | ---------------- |
-| **`markupever_bytes`** | **1.307** | **1.248** | **1.372** | **186.1** | **1.08× faster** |
-| **`markupever`**       | **1.412** | **1.292** | **1.580** | **172.2** | **baseline**     |
-| `lxml`                 |     2.750 |     2.655 |     2.950 |      88.4 | 1.95× slower     |
-| `justhtml`             |    38.721 |    38.489 |    38.799 |       6.3 | 27.42× slower    |
-| `bs4`                  |    72.427 |    71.128 |    73.872 |       3.4 | 51.29× slower    |
-
-_`html5lib` and `parsel` do not expose built-in pretty HTML serialization in this suite._
-
-### Build
-
-Constructs a DOM tree programmatically from scratch (12 sections × 8 list items, plus comments and text nodes).
-
-| Target           | Mean (ms) |  Min (ms) |  Max (ms) | vs `markupever` |
-| ---------------- | --------: | --------: | --------: | --------------- |
-| `stdlib.etree`   |     0.126 |     0.120 |     0.132 | 2.08× faster    |
-| **`markupever`** | **0.262** | **0.215** | **0.326** | **baseline**    |
-| `lxml`           |     0.558 |     0.522 |     0.619 | 2.13× slower    |
-| `bs4`            |     1.409 |     1.346 |     1.592 | 5.38× slower    |
-
-### CSS Select
-
-Runs all 7 CSS selectors against each of the 20 pre-parsed documents and counts matching elements.
-
-| Target           | Mean (ms) |  Min (ms) |  Max (ms) | vs `markupever` |
-| ---------------- | --------: | --------: | --------: | --------------- |
-| **`markupever`** | **2.506** | **2.481** | **2.548** | **baseline**    |
-| `parsel`         |     7.919 |     7.773 |     7.978 | 3.16× slower    |
-| `lxml`           |    12.438 |    11.796 |    14.429 | 4.96× slower    |
-| `bs4`            |    58.750 |    57.236 |    61.309 | 23.44× slower   |
-| `justhtml`       |   126.251 |   125.810 |   127.287 | 50.37× slower   |
-
----
-
-## Library Comparison
-
-Speed is only one axis. The table below summarizes the key architectural and feature differences across the libraries tested.
-
-| Library                     | Core                                          |       HTML5 Spec       |     XML Support      |     CSS Selectors     |  XPath  |     Streaming     |      Free-Threading      | Dependencies                             |
-| --------------------------- | --------------------------------------------- | :--------------------: | :------------------: | :-------------------: | :-----: | :---------------: | :----------------------: | ---------------------------------------- |
-| **MarkupEver**              | Rust (`html5ever` / `xml5ever` / `selectors`) |          Yes           |         Yes          |          Yes          |   No    |        Yes        | Yes (`gil_used = false`) | None (prebuilt wheel)                    |
-| **lxml**                    | C (`libxml2`)                                 | Partial (HTML4-style)  | Yes (full, XSLT/DTD) |    Via `cssselect`    |   Yes   | Yes (`iterparse`) |            No            | `libxml2` / `libxslt`                    |
-| **parsel**                  | Python + `lxml`                               |  Partial (via `lxml`)  |   Yes (via `lxml`)   | Yes (via `cssselect`) |   Yes   |        No         |            No            | `lxml`, `cssselect`, `jmespath`, `w3lib` |
-| **turbohtml**               | C                                             | Yes (WHATWG tokenizer) |          No          |          Yes          |   No    |     Tokenizer     |           Yes            | None (prebuilt wheel)                    |
-| **justhtml**                | Pure Python                                   |       Yes (full)       |          No          |          Yes          |   No    |        No         |    Yes (pure Python)     | None                                     |
-| **BeautifulSoup (`bs4`)**   | Pure Python (pluggable backend)               |   Backend-dependent    |      Via `lxml`      |   Yes (`soupsieve`)   |   No    |        No         |    Backend-dependent     | `soupsieve` (+ optional backend)         |
-| **html5lib**                | Pure Python                                   |       Yes (full)       |          No          |  No (adapter needed)  |   No    |        No         |    Yes (pure Python)     | `six`, `webencodings`                    |
-| **`html.parser`**           | Python stdlib                                 |        Partial         |          No          |          No           |   No    | Yes (event-based) |           Yes            | Stdlib                                   |
-| **`xml.etree.ElementTree`** | C / Python stdlib                             |           No           |         Yes          |    Minimal subset     | Limited | Yes (`iterparse`) |           Yes            | Stdlib                                   |
-
----
-
-## Choosing the Right Library
-
-Pick the tool that matches your workload and constraints:
-
-- **Choose MarkupEver** when you want an all-around fast, **spec-compliant HTML5 and XML** toolkit with **CSS selectors**, **DOM building/mutation**, **very fast compact & pretty serialization**, **streaming parsing**, **full type stubs**, and **thread safety / free-threaded Python** support; without juggling multiple C libraries.
-- **Choose `lxml` or `parsel`** when you need **XPath**, **XSLT**, **DTD/XML Schema validation**, **Scrapy-style extraction pipelines** (regex/JMESPath in `parsel`), or **raw HTML parsing speed** on documents where `libxml2`'s HTML4-style parser is acceptable.
-- **Choose `turbohtml`** when you specifically prioritize **maximum HTML parsing speed** or built-in main-content/Markdown extraction, and do not need XML or `html5ever`-backed parsing.
-- **Choose `justhtml`** when you need a **zero-dependency, pure-Python, spec-compliant HTML5 parser** (e.g. Pyodide, restricted environments, or where compiled wheels cannot be used) or want **built-in HTML sanitization by default**.
-- **Choose `BeautifulSoup` (`bs4`)** when you prefer its **forgiving, familiar API** for quick scripts and small documents, or need to swap parser backends (`html.parser`, `lxml`, `html5lib`). Note that pairing `bs4` with `lxml` is noticeably faster than the `html.parser` backend shown here.
-- **Choose `html5lib`** when you are maintaining legacy code that relies on its specific tree-builder integrations. For new pure-Python HTML5 projects, `justhtml` is both faster and actively designed as a modern replacement.
-- **Choose `html.parser` or `xml.etree.ElementTree`** when you want **zero third-party dependencies** for simple event-driven HTML scanning (`html.parser`) or lightweight XML tree construction (`ElementTree`).
-
----
-
-## Reproducing the Benchmarks
-
-Build MarkupEver in release mode, then run `benchmarks/performance.py` with the comparison libraries installed in an ephemeral environment:
+## Reproducing Locally
 
 ```console
 make build-prod
+uv run --no-sync python benchmarks/performance.py --fetch-corpus
 uv run --no-sync \
     --with selectolax \
     --with lxml \
@@ -160,16 +251,15 @@ uv run --no-sync \
     --with beautifulsoup4 \
     --with justhtml \
     --with html5lib \
-    --with html5-parser \
     --with turbohtml \
     --with parsel \
-    python benchmarks/performance.py
+    python benchmarks/performance.py --json benchmarks/results.json
 ```
 
-Useful flags:
+To regenerate this page from a saved JSON run:
 
-- `--size small|medium|large`; choose the synthetic corpus size (default: `medium`).
-- `--html-dir DIR` or `--files FILE...`; benchmark against your own HTML files.
-- `--suite parse serialize_compact serialize_pretty build select`; run a subset of suites.
-- `--parsers NAME...`; filter specific targets.
-- `--json output.json`; save raw results as JSON.
+```console
+uv run --no-sync python benchmarks/performance.py \
+    --markdown-from benchmarks/results.json \
+    --markdown-out docs/benchmarks.md
+```

@@ -11,6 +11,7 @@ edit_uri = "edit/master/docs/"
 
 docs_dir = "docs"
 site_dir = "site"
+extra_css = ["stylesheets/benchmarks.css"]
 
 nav = [
     { "Home" = "index.md" },
