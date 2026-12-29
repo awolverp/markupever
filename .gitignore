@@ -73,3 +73,7 @@ docs/_build/
 
 # Zensical
 site/
+
+# Benchmark downloaded corpus
+benchmarks/corpus/
+benchmarks/results*.json

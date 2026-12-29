@@ -27,7 +27,7 @@ It offers you a small dependency which helps you to:
 
 - 🚀 **Very Fast**: Native Rust parsing, arena-backed DOM, and CSS matching. Parsing runs with the GIL released.
 - 🚧 **Typed & Ergonomic**: Clean Python API and complete stub-files for autocompletion and static type checking.
-- 📊 **Minimal Memory Forrprint**: Contiguous arena storage with optional `capacity` pre-allocation avoids per-node Python object overhead.
+- 📊 **Minimal Memory Footprint**: Contiguous arena storage with optional `capacity` pre-allocation avoids per-node Python object overhead.
 - 💎 **CSS Selectors**: Query HTML and XML with standard CSS selectors, namespaces, `:scope`, `limit`, and `offset`.
 - 🔥 **Streaming**: Incrementally parse `str` or `bytes` chunks via `Parser` or `parse_file()`.
 - 🧶 **Thread-safe**: Safe to share DOM trees across threads, with free-threaded Python support.
